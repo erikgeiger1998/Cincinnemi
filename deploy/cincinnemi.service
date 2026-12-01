@@ -1,0 +1,27 @@
+[Unit]
+Description=Cincinnemi media server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=cincinnemi
+Group=cincinnemi
+WorkingDirectory=/opt/cincinnemi
+EnvironmentFile=/etc/cincinnemi.env
+ExecStart=/opt/cincinnemi-node/bin/node server/main.ts
+Restart=on-failure
+RestartSec=5
+StateDirectory=cincinnemi
+StateDirectoryMode=0700
+
+# The service may only write to its own data folder.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=true
+CapabilityBoundingSet=
+RestrictSUIDSGID=true
+ReadWritePaths=/var/lib/cincinnemi
+
+[Install]
+WantedBy=multi-user.target

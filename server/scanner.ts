@@ -1,0 +1,365 @@
+import type { Dirent } from 'node:fs';
+import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { basename, extname, join, relative, sep } from 'node:path';
+import type { Config } from './config.ts';
+import type { Db } from './db.ts';
+import { grabFrame, probe, type SubtitleTrack } from './media.ts';
+import { cleanTitle, parseEpisodeName, parseMovieName, parseSeasonFolder, VIDEO_EXTENSIONS } from './names.ts';
+import { parseNfo, type Nfo } from './nfo.ts';
+import { SUBTITLE_EXTENSIONS } from './subtitles.ts';
+import { enrichFromTmdb } from './tmdb.ts';
+
+export interface ScanStatus {
+  running: boolean;
+  processed: number;
+  total: number;
+  finishedAt: number | null;
+  problems: string[];
+}
+
+const SKIP_FOLDERS = /^(?:extras?|featurettes|trailers?|samples?|behind the scenes|deleted scenes|interviews|@eadir|lost\+found)$/i;
+const SKIP_FILES = /(?:^|[\s._-])(?:sample|trailer)$/i;
+
+interface Folder {
+  path: string;
+  files: string[];
+}
+
+/** Lists every folder below root. Symbolic links are ignored so a scan cannot leave the library. */
+async function walk(root: string, problems: string[]): Promise<Folder[]> {
+  const folders: Folder[] = [];
+  const queue = [root];
+  while (queue.length) {
+    const path = queue.pop()!;
+    let entries: Dirent[];
+    try {
+      entries = await readdir(path, { withFileTypes: true });
+    } catch (error) {
+      problems.push(`Cannot read ${path}: ${(error as Error).message}`);
+      continue;
+    }
+    const files: string[] = [];
+    for (const entry of entries) {
+      if (entry.name.startsWith('.')) continue;
+      if (entry.isDirectory() && !SKIP_FOLDERS.test(entry.name)) queue.push(join(path, entry.name));
+      else if (entry.isFile()) files.push(entry.name);
+    }
+    folders.push({ path, files: files.sort() });
+  }
+  return folders;
+}
+
+const isVideo = (file: string) =>
+  VIDEO_EXTENSIONS.has(extname(file).toLowerCase()) &&
+  !SKIP_FILES.test(basename(file, extname(file)));
+
+function findFile(folder: Folder | undefined, names: string[]): string | null {
+  if (!folder) return null;
+  const lower = new Map(folder.files.map((file) => [file.toLowerCase(), file]));
+  for (const name of names) {
+    for (const extension of ['.jpg', '.jpeg', '.png', '.webp']) {
+      const found = lower.get(`${name}${extension}`.toLowerCase());
+      if (found) return join(folder.path, found);
+    }
+  }
+  return null;
+}
+
+async function readNfo(folder: Folder | undefined, names: string[]): Promise<Nfo> {
+  for (const name of names) {
+    const found = folder?.files.find((file) => file.toLowerCase() === `${name.toLowerCase()}.nfo`);
+    if (!found) continue;
+    try {
+      const path = join(folder!.path, found);
+      if ((await stat(path)).size < 1_000_000) return parseNfo(await readFile(path, 'utf8'));
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+const LANGUAGE = /^[a-z]{2,3}(?:-[a-z]{2})?$/i;
+
+function externalSubtitles(folder: Folder, stem: string): SubtitleTrack[] {
+  const tracks: SubtitleTrack[] = [];
+  const videos = folder.files.filter(isVideo);
+  for (const file of folder.files) {
+    const extension = extname(file).toLowerCase();
+    if (!SUBTITLE_EXTENSIONS.has(extension)) continue;
+    const name = file.slice(0, -extension.length);
+    const matches = name === stem || name.startsWith(`${stem}.`);
+    // A lone film in its folder may have subtitles under any name.
+    if (!matches && videos.length !== 1) continue;
+    const suffix = (matches ? name.slice(stem.length) : name).split('.').filter(Boolean);
+    const language = suffix.find((part) => LANGUAGE.test(part)) ?? null;
+    tracks.push({ id: 0, language, label: suffix.join(' ') || 'Subtitles', file: join(folder.path, file) });
+  }
+  return tracks;
+}
+
+interface FileJob {
+  folder: Folder;
+  file: string;
+  path: string;
+}
+
+export class Scanner {
+  status: ScanStatus = { running: false, processed: 0, total: 0, finishedAt: null, problems: [] };
+  #db: Db;
+  #config: Config;
+  #current: Promise<void> | null = null;
+
+  constructor(db: Db, config: Config) {
+    this.#db = db;
+    this.#config = config;
+  }
+
+  /** Starts a scan, or joins the one already running. */
+  scan(): Promise<void> {
+    this.#current ??= this.#scan()
+      .catch((error: Error) => {
+        this.status.problems.push(error.message);
+        console.error('Scan failed:', error);
+      })
+      .finally(() => {
+        this.status.running = false;
+        this.status.finishedAt = Date.now();
+        this.#current = null;
+      });
+    return this.#current;
+  }
+
+  async #scan(): Promise<void> {
+    this.status = { running: true, processed: 0, total: 0, finishedAt: null, problems: [] };
+    await mkdir(join(this.#config.dataDir, 'images'), { recursive: true });
+    this.#forgetRemovedRoots();
+    for (const root of this.#config.movieDirs) await this.#scanRoot(root, 'movie');
+    for (const root of this.#config.showDirs) await this.#scanRoot(root, 'episode');
+    this.#db.exec(
+      `DELETE FROM items WHERE kind = 'show'
+       AND id NOT IN (SELECT parent_id FROM items WHERE parent_id IS NOT NULL)`,
+    );
+    if (this.#config.tmdbKey) await enrichFromTmdb(this.#db, this.#config, this.status.problems);
+  }
+
+  #forgetRemovedRoots(): void {
+    const configured = new Set([...this.#config.movieDirs, ...this.#config.showDirs]);
+    const roots = this.#db.prepare('SELECT DISTINCT root FROM items').all() as { root: string }[];
+    for (const { root } of roots) {
+      if (!configured.has(root)) this.#db.prepare('DELETE FROM items WHERE root = ?').run(root);
+    }
+  }
+
+  async #scanRoot(root: string, kind: 'movie' | 'episode'): Promise<void> {
+    const problemsBefore = this.status.problems.length;
+    const folders = await walk(root, this.status.problems);
+    const complete = this.status.problems.length === problemsBefore;
+    const byPath = new Map(folders.map((folder) => [folder.path, folder]));
+    const jobs: FileJob[] = folders.flatMap((folder) =>
+      folder.files.filter(isVideo).map((file) => ({ folder, file, path: join(folder.path, file) })),
+    );
+
+    // An empty or unreadable root usually means a missing mount. Keep what we know.
+    if (!jobs.length) {
+      this.status.problems.push(`No videos found in ${root}; existing entries were kept.`);
+      return;
+    }
+    this.status.total += jobs.length;
+
+    const seen = new Set<string>();
+    let next = 0;
+    const worker = async () => {
+      while (next < jobs.length) {
+        const job = jobs[next++]!;
+        seen.add(job.path);
+        try {
+          if (kind === 'movie') await this.#addMovie(root, job);
+          else await this.#addEpisode(root, job, byPath);
+        } catch (error) {
+          this.status.problems.push(`${job.path}: ${(error as Error).message.split('\n')[0]}`);
+        }
+        this.status.processed++;
+      }
+    };
+    await Promise.all(Array.from({ length: 3 }, worker));
+
+    if (!complete) return;
+    const known = this.#db
+      .prepare('SELECT id, path FROM items WHERE root = ? AND path IS NOT NULL')
+      .all(root) as { id: number; path: string }[];
+    const remove = this.#db.prepare('DELETE FROM items WHERE id = ?');
+    for (const item of known) if (!seen.has(item.path)) remove.run(item.id);
+  }
+
+  async #addMovie(root: string, job: FileJob): Promise<void> {
+    const stem = basename(job.file, extname(job.file));
+    const alone = job.folder.files.filter(isVideo).length === 1 && job.folder.path !== root;
+    const fromFile = parseMovieName(stem);
+    const fromFolder = alone ? parseMovieName(basename(job.folder.path)) : null;
+    const name = fromFolder?.year ? fromFolder : fromFile;
+    const nfo = await readNfo(job.folder, alone ? [stem, 'movie'] : [stem]);
+    const poster = findFile(job.folder, [`${stem}-poster`, ...(alone ? ['poster', 'folder', 'cover'] : [stem])]);
+    const backdrop = findFile(job.folder, [
+      `${stem}-fanart`,
+      `${stem}-backdrop`,
+      ...(alone ? ['fanart', 'backdrop'] : []),
+    ]);
+    await this.#save(job, {
+      kind: 'movie',
+      root,
+      parentId: null,
+      season: null,
+      episode: null,
+      title: nfo.title ?? name.title,
+      year: nfo.year ?? name.year,
+      nfo,
+      poster,
+      backdrop,
+    });
+  }
+
+  async #addEpisode(root: string, job: FileJob, folders: Map<string, Folder>): Promise<void> {
+    const stem = basename(job.file, extname(job.file));
+    const parts = relative(root, job.folder.path).split(sep).filter(Boolean);
+    const parsed = parseEpisodeName(stem, parts.length > 1 ? parts.at(-1) : undefined);
+    if (!parsed) throw new Error('No season and episode number in the name (expected e.g. S01E02).');
+
+    // The show is the first folder below the library; loose files name it themselves.
+    const showFolderName = parts[0] && parseSeasonFolder(parts[0]) === null ? parts[0] : null;
+    const looseName = cleanTitle(stem.split(/s\d{1,2}[\s._-]*e\d|\d{1,2}x\d{2}/i)[0] ?? '');
+    const name = parseMovieName(showFolderName ?? (looseName || 'Unknown show'));
+    const showPath = showFolderName ? join(root, showFolderName) : null;
+    const showFolder = showPath ? folders.get(showPath) : undefined;
+    const key = `show:${showPath ?? `${root}:${name.title.toLowerCase()}`}`;
+    const nfo = await readNfo(showFolder, ['tvshow']);
+
+    this.#db
+      .prepare(
+        `INSERT INTO items (kind, key, root, title, year, overview, genres, rating, poster, backdrop, added_at)
+         VALUES ('show', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET
+           poster = COALESCE(excluded.poster, poster), backdrop = COALESCE(excluded.backdrop, backdrop)`,
+      )
+      .run(
+        key,
+        root,
+        nfo.title ?? name.title,
+        nfo.year ?? name.year,
+        nfo.overview ?? null,
+        nfo.genres ? JSON.stringify(nfo.genres) : null,
+        nfo.rating ?? null,
+        findFile(showFolder, ['poster', 'folder', 'cover']),
+        findFile(showFolder, ['fanart', 'backdrop']),
+        Date.now(),
+      );
+    const show = this.#db.prepare('SELECT id FROM items WHERE key = ?').get(key) as { id: number };
+
+    const episodeNfo = await readNfo(job.folder, [stem]);
+    const still = findFile(job.folder, [`${stem}-thumb`, stem]);
+    await this.#save(job, {
+      kind: 'episode',
+      root,
+      parentId: show.id,
+      season: parsed.season,
+      episode: parsed.episode,
+      title: episodeNfo.title ?? parsed.title ?? `Episode ${parsed.episode}`,
+      year: episodeNfo.year ?? null,
+      nfo: episodeNfo,
+      poster: null,
+      backdrop: still,
+    });
+    // A new episode brings its show back to "recently added".
+    this.#db
+      .prepare(
+        `UPDATE items SET added_at = (SELECT MAX(added_at) FROM items WHERE parent_id = ?) WHERE id = ?`,
+      )
+      .run(show.id, show.id);
+  }
+
+  async #save(
+    job: FileJob,
+    item: {
+      kind: 'movie' | 'episode';
+      root: string;
+      parentId: number | null;
+      season: number | null;
+      episode: number | null;
+      title: string;
+      year: number | null;
+      nfo: Nfo;
+      poster: string | null;
+      backdrop: string | null;
+    },
+  ): Promise<void> {
+    const info = await stat(job.path);
+    const key = `file:${job.path}`;
+    const signature = `${info.size}:${Math.round(info.mtimeMs)}`;
+    const subtitles = externalSubtitles(job.folder, basename(job.file, extname(job.file)));
+    const existing = this.#db
+      .prepare('SELECT id, signature, subtitles, backdrop FROM items WHERE key = ?')
+      .get(key) as { id: number; signature: string; subtitles: string; backdrop: string | null } | undefined;
+
+    if (existing?.signature === signature) {
+      const embedded = (JSON.parse(existing.subtitles) as SubtitleTrack[]).filter((t) => t.stream !== undefined);
+      const tracks = [...subtitles, ...embedded].map((track, id) => ({ ...track, id }));
+      this.#db
+        .prepare(
+          `UPDATE items SET subtitles = ?, poster = COALESCE(?, poster), backdrop = COALESCE(?, backdrop),
+             title = ?, year = COALESCE(?, year), overview = COALESCE(?, overview),
+             genres = COALESCE(?, genres), rating = COALESCE(?, rating)
+           WHERE id = ?`,
+        )
+        .run(
+          JSON.stringify(tracks), item.poster, item.backdrop, item.title, item.year,
+          item.nfo.overview ?? null, item.nfo.genres ? JSON.stringify(item.nfo.genres) : null,
+          item.nfo.rating ?? null, existing.id,
+        );
+      return;
+    }
+
+    const media = await probe(this.#config.ffprobe, job.path);
+    const tracks = [...subtitles, ...media.subtitles].map((track, id) => ({ ...track, id }));
+    // Files added in the past sort by their own date, so a first scan stays meaningful.
+    const addedAt = Math.min(Math.round(info.mtimeMs), Date.now());
+
+    this.#db
+      .prepare(
+        `INSERT INTO items (kind, key, root, path, parent_id, season, episode, title, year, overview,
+           genres, rating, poster, backdrop, duration, container, video_codec, pixel_format, width,
+           height, audio, subtitles, signature, added_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET
+           duration = excluded.duration, container = excluded.container,
+           video_codec = excluded.video_codec, pixel_format = excluded.pixel_format,
+           width = excluded.width, height = excluded.height, audio = excluded.audio,
+           subtitles = excluded.subtitles, signature = excluded.signature,
+           poster = COALESCE(excluded.poster, poster), backdrop = COALESCE(excluded.backdrop, backdrop)`,
+      )
+      .run(
+        item.kind, key, item.root, job.path, item.parentId, item.season, item.episode, item.title,
+        item.year, item.nfo.overview ?? null,
+        item.nfo.genres ? JSON.stringify(item.nfo.genres) : null, item.nfo.rating ?? null,
+        item.poster, item.backdrop, media.duration, media.container, media.videoCodec,
+        media.pixelFormat, media.width, media.height, JSON.stringify(media.audio),
+        JSON.stringify(tracks), signature, addedAt,
+      );
+
+    if (!item.backdrop && !existing?.backdrop) {
+      const { id } = this.#db.prepare('SELECT id FROM items WHERE key = ?').get(key) as { id: number };
+      const output = join(this.#config.dataDir, 'images', `frame-${id}.jpg`);
+      try {
+        await grabFrame(this.#config.ffmpeg, job.path, media.duration * 0.2, output);
+        await stat(output);
+        this.#db.prepare('UPDATE items SET backdrop = ? WHERE id = ?').run(output, id);
+        if (item.parentId) {
+          this.#db
+            .prepare('UPDATE items SET backdrop = ? WHERE id = ? AND backdrop IS NULL')
+            .run(output, item.parentId);
+        }
+      } catch {
+        // Artwork is optional; the interface draws a title card instead.
+      }
+    }
+  }
+}

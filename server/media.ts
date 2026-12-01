@@ -1,0 +1,110 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+
+export const run = promisify(execFile);
+
+export interface AudioTrack {
+  /** Position among the audio streams, as used by ffmpeg's 0:a:N. */
+  index: number;
+  codec: string;
+  language: string | null;
+  title: string | null;
+  channels: number;
+  isDefault: boolean;
+}
+
+export interface SubtitleTrack {
+  id: number;
+  language: string | null;
+  label: string;
+  /** Set for files next to the video. */
+  file?: string;
+  /** Set for streams inside the video: position among the subtitle streams. */
+  stream?: number;
+}
+
+export interface Probe {
+  duration: number;
+  container: string;
+  videoCodec: string;
+  pixelFormat: string | null;
+  width: number | null;
+  height: number | null;
+  audio: AudioTrack[];
+  subtitles: SubtitleTrack[];
+}
+
+interface RawStream {
+  codec_type?: string;
+  codec_name?: string;
+  pix_fmt?: string;
+  width?: number;
+  height?: number;
+  channels?: number;
+  tags?: Record<string, string>;
+  disposition?: Record<string, number>;
+}
+
+/** Only local files may be opened, whatever a media file claims to reference. */
+export const inputArgs = (path: string) => ['-protocol_whitelist', 'file,pipe,fd', '-i', `file:${path}`];
+
+const TEXT_SUBTITLES = new Set(['subrip', 'ass', 'ssa', 'mov_text', 'webvtt', 'text']);
+
+export async function probe(ffprobe: string, path: string): Promise<Probe> {
+  const { stdout } = await run(
+    ffprobe,
+    ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', ...inputArgs(path)],
+    { maxBuffer: 16 * 1024 * 1024, timeout: 60_000 },
+  );
+  const data = JSON.parse(stdout) as {
+    streams?: RawStream[];
+    format?: { duration?: string; format_name?: string };
+  };
+  const streams = data.streams ?? [];
+  const video = streams.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
+  if (!video?.codec_name) throw new Error('No video stream found.');
+
+  const audio = streams
+    .filter((s) => s.codec_type === 'audio')
+    .map((s, index) => ({
+      index,
+      codec: s.codec_name ?? 'unknown',
+      language: s.tags?.language ?? null,
+      title: s.tags?.title ?? null,
+      channels: s.channels ?? 2,
+      isDefault: s.disposition?.default === 1,
+    }));
+
+  const subtitles = streams
+    .filter((s) => s.codec_type === 'subtitle')
+    .map((s, stream) => ({ s, stream }))
+    // Picture-based subtitles (PGS, VobSub) cannot become text tracks.
+    .filter(({ s }) => TEXT_SUBTITLES.has(s.codec_name ?? ''))
+    .map(({ s, stream }) => ({
+      id: 0,
+      stream,
+      language: s.tags?.language ?? null,
+      label: s.tags?.title || s.tags?.language || `Track ${stream + 1}`,
+    }));
+
+  return {
+    duration: Number(data.format?.duration) || 0,
+    container: data.format?.format_name ?? '',
+    videoCodec: video.codec_name,
+    pixelFormat: video.pix_fmt ?? null,
+    width: video.width ?? null,
+    height: video.height ?? null,
+    audio,
+    subtitles,
+  };
+}
+
+/** Saves one frame as a JPEG, used when a title has no artwork. */
+export async function grabFrame(ffmpeg: string, path: string, at: number, output: string): Promise<void> {
+  await run(
+    ffmpeg,
+    ['-v', 'error', '-ss', at.toFixed(2), ...inputArgs(path), '-map', '0:V:0', '-frames:v', '1',
+      '-vf', "scale='min(1280,iw)':-2", '-q:v', '4', '-y', output],
+    { timeout: 60_000 },
+  );
+}
