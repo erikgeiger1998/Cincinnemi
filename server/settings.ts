@@ -8,6 +8,7 @@ import { HttpError } from './http.ts';
  */
 const FIELDS = {
   tmdbKey: (v: unknown) => typeof v === 'string' && /^[\w.-]{0,600}$/.test(v),
+  opensubtitlesKey: (v: unknown) => typeof v === 'string' && /^[\w.-]{0,200}$/.test(v),
   tmdbLanguage: (v: unknown) => typeof v === 'string' && /^[a-z]{2}(-[A-Z]{2})?$/.test(v),
   subtitleEncoding: (v: unknown) => typeof v === 'string' && isEncoding(v),
   maxTranscodes: (v: unknown) => isWhole(v, 1, 32),
@@ -22,6 +23,7 @@ type Field = keyof typeof FIELDS;
 
 const MESSAGES: Record<Field, string> = {
   tmdbKey: 'That does not look like a TMDB key.',
+  opensubtitlesKey: 'That does not look like an OpenSubtitles key.',
   tmdbLanguage: 'Write the language like en-US or hu-HU.',
   subtitleEncoding: 'That subtitle encoding is not known.',
   maxTranscodes: 'Video conversions must be a number from 1 to 32.',
@@ -65,9 +67,10 @@ export function updateSettings(db: Db, config: Config, patch: Record<string, unk
   applyStoredSettings(db, config);
 }
 
-/** The TMDB key is never sent back to the browser. */
+/** The keys are never sent back to the browser. */
 export const publicSettings = (config: Config) => ({
   tmdbKeySet: Boolean(config.tmdbKey),
+  opensubtitlesKeySet: Boolean(config.opensubtitlesKey),
   tmdbLanguage: config.tmdbLanguage,
   subtitleEncoding: config.subtitleEncoding,
   maxTranscodes: config.maxTranscodes,

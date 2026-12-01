@@ -367,11 +367,12 @@ To download missing ones, each person connects an OpenSubtitles account under
 count against that account's daily limit and are shown only to that person. Passwords are
 stored encrypted, with the key kept in the data folder.
 
-The application needs one OpenSubtitles API key.
+The server needs one OpenSubtitles API key.
 [OpenSubtitles issues one per application](https://opensubtitles.stoplight.io/docs/opensubtitles-api/f43c0749230b3-terms-of-use-for-integrators),
-to its developer: it belongs in `APPLICATION_KEY` in `server/opensubtitles.ts`. If you
-run your own fork, set `CINCINNEMI_OPENSUBTITLES_KEY` with your own application's key.
-Without a key, the download features stay off.
+from the API consumers page of an OpenSubtitles account. An administrator enters it under
+**Settings → Server → OpenSubtitles API key**, or sets `CINCINNEMI_OPENSUBTITLES_KEY`; a
+key saved in Settings wins. The maintainer's own build may carry a key in
+`APPLICATION_KEY` in `server/opensubtitles.ts`. Without a key, the download features stay off.
 
 ### Skip intro and credits
 
@@ -411,7 +412,7 @@ in the app under **Settings** take priority over this file.
 | `CINCINNEMI_MAX_TRANSCODES` | `2` | Videos converted at once |
 | `CINCINNEMI_MAX_STREAMS` | `10` | All converted streams at once |
 | `CINCINNEMI_SCAN_INTERVAL_MINUTES` | `60` | `0` turns automatic scans off |
-| `CINCINNEMI_OPENSUBTITLES_KEY` | none | Overrides the application key |
+| `CINCINNEMI_OPENSUBTITLES_KEY` | none | OpenSubtitles API key, if not saved in Settings |
 | `CINCINNEMI_HWACCEL` | `auto` | `off` converts on the processor only |
 | `CINCINNEMI_VAAPI_DEVICE` | `/dev/dri/renderD128` | Graphics device |
 | `CINCINNEMI_ALLOW_DOWNLOADS` | `1` | `0` turns downloads off |

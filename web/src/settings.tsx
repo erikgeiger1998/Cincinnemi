@@ -584,6 +584,7 @@ function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => 
             method: 'PATCH',
             body: {
               tmdbKey: values.tmdbKey?.trim() || undefined,
+              opensubtitlesKey: values.opensubtitlesKey?.trim() || undefined,
               tmdbLanguage: values.tmdbLanguage?.trim(),
               subtitleEncoding: values.subtitleEncoding,
               maxTranscodes: Number(values.maxTranscodes),
@@ -606,6 +607,16 @@ function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => 
           required={false}
           placeholder={t(data.tmdbKeySet ? 'A key is saved' : 'No key saved')}
           hint={t('For posters and descriptions, from themoviedb.org. Leave empty to keep the saved key.')}
+        />
+        <Field
+          key={`subtitles-${data.opensubtitlesKeySet}`}
+          label={t('OpenSubtitles API key')}
+          name="opensubtitlesKey"
+          type="password"
+          autoComplete="off"
+          required={false}
+          placeholder={t(data.opensubtitlesKeySet ? 'A key is saved' : 'No key saved')}
+          hint={t('For downloading subtitles, from opensubtitles.com. Leave empty to keep the saved key.')}
         />
         <Field
           label={t('Description language')}
@@ -646,17 +657,30 @@ function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => 
         {number('maxStreams', 'Converted streams at once', 'Includes light sound-only conversion. Direct playback is unlimited.', 1, 100)}
         {number('scanIntervalMinutes', 'Minutes between automatic scans', '0 turns automatic scans off.', 0, 10080)}
       </Form>
-      {data.tmdbKeySet && (
+      {(data.tmdbKeySet || data.opensubtitlesKeySet) && (
         <div className="danger-zone">
-          <ConfirmButton
-            label={t('Remove TMDB key')}
-            confirm={t('Remove the key?')}
-            onConfirm={() =>
-              api('/settings', { method: 'PATCH', body: { tmdbKey: '' } }).then(onChange, (e: Error) =>
-                setProblem(e.message),
-              )
-            }
-          />
+          {data.tmdbKeySet && (
+            <ConfirmButton
+              label={t('Remove TMDB key')}
+              confirm={t('Remove the key?')}
+              onConfirm={() =>
+                api('/settings', { method: 'PATCH', body: { tmdbKey: '' } }).then(onChange, (e: Error) =>
+                  setProblem(e.message),
+                )
+              }
+            />
+          )}
+          {data.opensubtitlesKeySet && (
+            <ConfirmButton
+              label={t('Remove OpenSubtitles key')}
+              confirm={t('Remove the key?')}
+              onConfirm={() =>
+                api('/settings', { method: 'PATCH', body: { opensubtitlesKey: '' } }).then(onChange, (e: Error) =>
+                  setProblem(e.message),
+                )
+              }
+            />
+          )}
           {problem && <p className="error">{problem}</p>}
         </div>
       )}

@@ -44,6 +44,7 @@ export interface Folders {
 
 export interface ServerSettings {
   tmdbKeySet: boolean;
+  opensubtitlesKeySet: boolean;
   tmdbLanguage: string;
   subtitleEncoding: string;
   maxTranscodes: number;

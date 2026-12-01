@@ -371,7 +371,9 @@ describe('profiles, libraries, settings and many viewers', () => {
     for (const bad of [{ maxTranscodes: 0 }, { subtitleEncoding: 'nope' }, { tmdbLanguage: 'hungarian' }, { scanIntervalMinutes: 1.5 }]) {
       assert.equal(await admin.status('/api/settings', bad, 'PATCH'), 400, JSON.stringify(bad));
     }
-    await admin.json('/api/settings', { subtitleEncoding: 'windows-1250', scanIntervalMinutes: 0, tmdbLanguage: 'hu-HU', ignored: 1 }, 'PATCH');
+    assert.equal(await admin.status('/api/settings', { opensubtitlesKey: 'not a key!' }, 'PATCH'), 400);
+    assert.equal((await admin.json('/api/subtitle-account')).available, false, 'no key, no subtitle downloads');
+    await admin.json('/api/settings', { subtitleEncoding: 'windows-1250', scanIntervalMinutes: 0, tmdbLanguage: 'hu-HU', opensubtitlesKey: 'abc123XYZ', ignored: 1 }, 'PATCH');
     await app.close();
     db.close();
     await startServer();
@@ -380,7 +382,11 @@ describe('profiles, libraries, settings and many viewers', () => {
       [settings.subtitleEncoding, settings.scanIntervalMinutes, settings.tmdbLanguage, settings.tmdbKeySet],
       ['windows-1250', 0, 'hu-HU', false],
     );
-    assert.ok(!('tmdbKey' in settings));
+    assert.ok(!('tmdbKey' in settings) && !('opensubtitlesKey' in settings));
+    assert.equal(settings.opensubtitlesKeySet, true);
+    assert.equal((await admin.json('/api/subtitle-account')).available, true, 'the saved key turns downloads on');
+    assert.equal((await admin.json('/api/settings', { opensubtitlesKey: '' }, 'PATCH')).opensubtitlesKeySet, false);
+    assert.equal((await admin.json('/api/subtitle-account')).available, false, 'and removing it turns them off');
   });
 
   test('administrators manage accounts without locking everyone out', async () => {
