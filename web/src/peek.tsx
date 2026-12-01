@@ -10,6 +10,7 @@ import { navigate } from './hooks.ts';
 import { Icon } from './icons.tsx';
 import { t } from './i18n.ts';
 import { PreviewVideo, SoundButton, usePreview } from './preview.tsx';
+import { onTelevision } from './tv.ts';
 
 const OPENED = 'cincinnemi:peek';
 const WAIT = 450;
@@ -30,7 +31,7 @@ export function usePeek(card: Card, opens: string) {
   };
   const handlers = {
     onPointerEnter(event: PointerEvent<HTMLElement>) {
-      if (event.pointerType !== 'mouse' || document.documentElement.classList.contains('tv')) return;
+      if (event.pointerType !== 'mouse' || onTelevision()) return;
       const element = event.currentTarget;
       cancel();
       timer.current = window.setTimeout(
@@ -133,7 +134,7 @@ function PeekCard({ card, opens, place, close }: { card: Card; opens: string; pl
         onPointerLeave={sheet ? undefined : close}
       >
         <div className="peek-media" onClick={() => go(opens)}>
-          {(card.backdrop ?? card.poster) && <img src={(card.backdrop ?? card.poster)!} alt="" />}
+          {(card.thumb ?? card.poster) && <img src={(card.thumb ?? card.poster)!} alt="" />}
           {preview && <PreviewVideo src={preview} />}
           <span className="shade">{card.logo ? <img src={card.logo} alt={name} /> : <b>{name}</b>}</span>
           {preview && <SoundButton />}

@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+Added
+- Films that belong to a collection are gathered into one folder, listed in release
+  order, and the next one follows like the next episode
+- Holding left or right in the player winds through the film
+
+Changed
+- On a television the player has no volume or full screen buttons
+- On televisions the text and top bar are much larger, and moving with the remote is
+  lighter on the TV's processor
+- Wide pictures are sent at screen or row size instead of as published
+
+Fixed
+- A swipe effect meant for phones also ran on televisions
+- Seasons and episodes could be skipped over when moving down with a remote
+- Player controls vanished while moving between them and forgot the selected button
+
 ## 0.4.0
 
 Added

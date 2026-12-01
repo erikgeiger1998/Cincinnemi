@@ -4,12 +4,12 @@ import { api, SIGNED_OUT, type Card, type Profile, type User } from './api.ts';
 import { Icon, Link, Notice, Spinner } from './components.tsx';
 import { navigate, useApi, useLocation } from './hooks.ts';
 import { setLanguage, t } from './i18n.ts';
-import { BrowsePage, HomePage, MyListPage, SearchPage, TitlePage } from './pages.tsx';
+import { BrowsePage, CollectionPage, HomePage, MyListPage, SearchPage, TitlePage } from './pages.tsx';
 import { setAutoplayPreviews } from './preview.tsx';
 import { ProfileMenu, ProfilesPage, SignInPage } from './profiles.tsx';
 import { SettingsPage } from './settings.tsx';
 import './styles.css';
-import { enableTelevision, isTelevision } from './tv.ts';
+import { enableTelevision, isTelevision, onTelevision } from './tv.ts';
 
 // The player brings the streaming library with it, so it loads on first use.
 const Player = lazy(() => import('./Player.tsx'));
@@ -157,7 +157,10 @@ function App() {
       ) : section === 'search' ? (
         <SearchPage query={url.searchParams.get('q') ?? ''} />
       ) : section === 'title' && id && /^\d+$/.test(id) ? (
-        <TitlePage key={id} id={id} admin={user.isAdmin} downloads={data.downloads} />
+        // Saving files is of no use on a television.
+        <TitlePage key={id} id={id} admin={user.isAdmin} downloads={data.downloads && !onTelevision()} />
+      ) : section === 'collection' && id && /^\d+$/.test(id) ? (
+        <CollectionPage key={id} id={id} />
       ) : section === 'settings' ? (
         <SettingsPage user={user} section={id ?? ''} onChange={reload} />
       ) : (

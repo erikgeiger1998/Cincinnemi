@@ -166,6 +166,24 @@ export const MIGRATIONS = [
   UPDATE items SET tmdb_checked = 0, tmdb_id = NULL WHERE manual_match = 0;
   DELETE FROM translations;
   `,
+  `
+  -- Films that belong together, such as a trilogy. The number is TMDB's.
+  ALTER TABLE items ADD COLUMN collection_id INTEGER;
+  ALTER TABLE items ADD COLUMN released TEXT;
+  -- 0 until TMDB has been asked which collection a film is part of.
+  ALTER TABLE items ADD COLUMN collection_checked INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE collections (
+    id INTEGER NOT NULL,
+    -- Empty for the server's description language.
+    language TEXT NOT NULL,
+    name TEXT,
+    overview TEXT,
+    poster TEXT,
+    backdrop TEXT,
+    PRIMARY KEY (id, language)
+  );
+  CREATE INDEX items_collection ON items(collection_id);
+  `,
 ];
 
 export function openDatabase(dataDir: string): Db {

@@ -4,6 +4,7 @@ import { api } from './api.ts';
 import { Icon } from './icons.tsx';
 import { store } from './hooks.ts';
 import { t } from './i18n.ts';
+import { onTelevision } from './tv.ts';
 
 let wanted = true;
 /** The profile's choice. */
@@ -179,7 +180,7 @@ export function useBackdropPreview(id: number, delay: number, onEnded?: () => vo
   const [state, setState] = useState({ id, round: 0, playing: false, done: false });
   const now = state.id === id ? state : { id, round: 0, playing: false, done: false };
   // Many televisions can decode only one video at a time, so a covered one is removed.
-  const only = document.documentElement.classList.contains('tv');
+  const only = onTelevision();
   const video =
     url && !now.done && (watching || !only) ? (
       <PreviewVideo

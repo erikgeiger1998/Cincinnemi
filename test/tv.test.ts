@@ -35,6 +35,18 @@ test('the TV app form accepts an address typed without http', () => {
   assert.match(readFileSync(join(root, 'apps/webos/index.html'), 'utf8'), /<form id="connect" novalidate/);
 });
 
+test('up and down go to the nearest line, never past it', async () => {
+  const { nextLine } = await import('../web/src/tv.ts');
+  const box = (left: number, top: number, width = 100, height = 40) => ({ left, top, right: left + width, bottom: top + height });
+  const summary = box(0, 500, 1900);
+  const tabs = [box(70, 580), box(200, 580), box(900, 580)];
+  const farAndAligned = box(900, 1400);
+  assert.equal(nextLine(summary, [farAndAligned, ...tabs], 'down'), 1, 'the first tab, not the one in the middle');
+  assert.equal(nextLine(box(900, 0), [box(70, 100), farAndAligned], 'down'), 0, 'a nearer line wins over alignment');
+  assert.equal(nextLine(box(70, 580), [summary, box(70, 100)], 'up'), 0);
+  assert.equal(nextLine(box(70, 580), [box(70, 100)], 'down'), -1);
+});
+
 test('app versions match the server', () => {
   assert.equal(JSON.parse(readFileSync(join(root, 'apps/webos/appinfo.json'), 'utf8')).version, VERSION);
   assert.match(readFileSync(join(root, 'apps/mobile/pubspec.yaml'), 'utf8'), new RegExp(`^version: ${VERSION}\\+`, 'm'));

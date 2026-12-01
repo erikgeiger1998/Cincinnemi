@@ -40,6 +40,14 @@ interface Details extends Result {
   videos?: { results?: Video[] };
   poster_path?: string | null;
   backdrop_path?: string | null;
+  belongs_to_collection?: { id: number } | null;
+}
+
+interface Collection {
+  name?: string;
+  overview?: string;
+  poster_path?: string | null;
+  backdrop_path?: string | null;
 }
 
 interface Image {
@@ -273,11 +281,65 @@ function client(db: Db, config: Config, request: typeof fetch) {
          overview = COALESCE(?, overview), genres = COALESCE(?, genres), rating = COALESCE(?, rating),
          poster = COALESCE(?, poster), backdrop = COALESCE(?, backdrop),
          tmdb_id = ?, imdb_id = COALESCE(?, imdb_id), tmdb_checked = 1,
-         manual_match = MAX(manual_match, ?), people = ?, logo = ?, trailer = ? WHERE id = ?`,
+         manual_match = MAX(manual_match, ?), people = ?, logo = ?, trailer = ?, collection_id = ?, released = ?,
+         collection_checked = 1 WHERE id = ?`,
     ).run(
       values.title!, values.year!, values.overview!, values.genres!, values.rating!, poster, backdrop,
-      tmdbId, details.imdb_id || null, manual ? 1 : 0, JSON.stringify(people), logo, trailer, row.id,
+      tmdbId, details.imdb_id || null, manual ? 1 : 0, JSON.stringify(people), logo, trailer,
+      details.belongs_to_collection?.id ?? null, date || null, row.id,
     );
+  };
+
+  /** Learns which films belong together, and fetches each collection's name and artwork. */
+  const collections = async (problems: string[]): Promise<void> => {
+    try {
+      // Films looked up before collections were known are asked about once.
+      const unasked = db
+        .prepare(`SELECT id, tmdb_id FROM items WHERE kind = 'movie' AND tmdb_id IS NOT NULL AND collection_checked = 0`)
+        .all() as { id: number; tmdb_id: number }[];
+      for (const row of unasked) {
+        let details: Details | null = null;
+        try {
+          details = await call<Details>(`/movie/${row.tmdb_id}`);
+        } catch (error) {
+          if (!(error instanceof TmdbError && error.status === 404)) throw error;
+        }
+        db.prepare('UPDATE items SET collection_id = ?, released = ?, collection_checked = 1 WHERE id = ?').run(
+          details?.belongs_to_collection?.id ?? null, details?.release_date || null, row.id,
+        );
+      }
+
+      const languages = [config.tmdbLanguage, ...listUsers(db).map((u) => APP_LANGUAGES[u.preferences.appLanguage])];
+      for (const language of new Set(languages)) {
+        if (!language) continue;
+        // The server's own language is stored without a code, like other base descriptions.
+        const base = language === config.tmdbLanguage;
+        const code = base ? '' : language.slice(0, 2);
+        // A collection is only shown once two of its films are here.
+        const missing = db
+          .prepare(
+            `SELECT collection_id AS id FROM items WHERE collection_id IS NOT NULL
+             GROUP BY collection_id HAVING COUNT(*) > 1
+             AND NOT EXISTS (SELECT 1 FROM collections WHERE collections.id = items.collection_id AND language = ?)`,
+          )
+          .all(code) as { id: number }[];
+        for (const { id } of missing) {
+          const found = await call<Collection>(`/collection/${id}`, { language });
+          const poster = found.poster_path
+            ? await download(found.poster_path, 'w500', `collection-poster-${id}${code && `-${code}`}.jpg`)
+            : null;
+          const backdrop =
+            base && found.backdrop_path
+              ? await download(found.backdrop_path, 'original', `collection-backdrop-${id}.jpg`)
+              : null;
+          db.prepare(
+            `INSERT OR REPLACE INTO collections (id, language, name, overview, poster, backdrop) VALUES (?, ?, ?, ?, ?, ?)`,
+          ).run(id, code, found.name || null, found.overview || null, poster, backdrop);
+        }
+      }
+    } catch (error) {
+      problems.push(`Collections: ${(error as Error).message}`);
+    }
   };
 
   /** Fills in episode titles, descriptions and pictures for matched shows. */
@@ -393,7 +455,7 @@ function client(db: Db, config: Config, request: typeof fetch) {
     }
   };
 
-  return { findByImdb, search, apply, episodes, translate };
+  return { findByImdb, search, apply, episodes, translate, collections };
 }
 
 /**
@@ -426,6 +488,7 @@ export async function enrichFromTmdb(
   }
   await tmdb.episodes(problems);
   await tmdb.translate(problems);
+  await tmdb.collections(problems);
 }
 
 /** Applies the title an administrator identified by its IMDb ID. */
@@ -452,6 +515,7 @@ export async function matchByImdb(
     db.prepare('UPDATE items SET tmdb_checked = 0 WHERE parent_id = ?').run(itemId);
     await tmdb.episodes([]);
     await tmdb.translate([]);
+    await tmdb.collections([]);
   } catch (error) {
     if (error instanceof TmdbError) throw new HttpError(502, error.message);
     throw error;

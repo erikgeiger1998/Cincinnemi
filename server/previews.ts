@@ -250,8 +250,10 @@ export class Previews {
           previewArgs({ path, moments, audio, tonemap, encoder, device: this.#config.vaapiDevice, output: part }),
         );
         if (!failure) {
+          // Older versions go first, so that a title never has two previews at once.
+          await this.#forget(source.id, key);
           await rename(part, this.file(key)!);
-          await this.#tidy(source.id, key);
+          await this.#trim(key);
           return;
         }
       }
@@ -259,15 +261,20 @@ export class Previews {
     throw new Error(failure);
   }
 
-  /** Removes older versions of a title's preview, and the least used ones beyond the size limit. */
-  async #tidy(id: number, newest: string): Promise<void> {
+  /** Removes earlier versions of a title's preview. */
+  async #forget(id: number, newest: string): Promise<void> {
+    for (const name of await readdir(this.#folder)) {
+      if (name.startsWith(`${id}-`) && name.endsWith('.mp4') && name !== `${newest}.mp4`) {
+        await rm(join(this.#folder, name), { force: true });
+      }
+    }
+  }
+
+  /** Removes the least used previews while they take more than the size limit. */
+  async #trim(newest: string): Promise<void> {
     const files: { name: string; size: number; used: number }[] = [];
     for (const name of await readdir(this.#folder)) {
       if (!name.endsWith('.mp4')) continue;
-      if (name.startsWith(`${id}-`) && name !== `${newest}.mp4`) {
-        await rm(join(this.#folder, name), { force: true });
-        continue;
-      }
       const info = await stat(join(this.#folder, name)).catch(() => null);
       if (info) files.push({ name, size: info.size, used: info.mtimeMs });
     }

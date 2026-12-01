@@ -29,6 +29,7 @@ Current version: 0.4.0. The project is young, so please report problems you find
 - Moving previews behind the home page banner and title pages, with sound on request
 - The selected poster grows and starts playing, with a mouse, a remote or a long press
 - **Surprise me** picks something to watch, and recent additions are marked **New**
+- Film collections in one folder, watched in release order like a series
 - Trailers, when TMDB lists one
 - Featured titles, continue watching, new additions, popular titles and highly rated ones
 - A row for every category in your library, on the home page and the movie and show pages
@@ -40,6 +41,7 @@ Current version: 0.4.0. The project is young, so please report problems you find
 - Resumes where each person stopped, on any device
 - Next episode autoplay, and skip buttons for intros and credits marked in chapters
 - Audio track and subtitle choice, playback speed, picture in picture
+- Hold the left or right arrow to wind through a film
 - Several people can watch at the same time, including the same title
 - Converts video on Intel or AMD graphics cards, with the processor as a fallback
 - Downloads for offline watching: the original file or a smaller MP4 for phones
@@ -277,6 +279,14 @@ profile's language where one exists. Until then, a frame from the video is shown
 The **Trailer** button appears when TMDB lists a YouTube trailer. Nothing is loaded from
 YouTube until someone presses it; pressing it connects that browser to YouTube, which
 learns the address of your server's site.
+
+### Collections
+
+With a TMDB key, films that TMDB groups together, such as a trilogy, are gathered into a
+collection as soon as two of them are in your library. Collections have their own row on
+the home page and stand in place of their films on the **Movies** page. They list the
+films in release order, and the next one follows when a film ends. The phone and Google
+TV apps do not show collection folders yet.
 
 ### Previews
 

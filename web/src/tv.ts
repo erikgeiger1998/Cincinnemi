@@ -8,6 +8,9 @@ export const BACK_KEY = 461;
 /** Remote control keys for playback, as LG televisions send them. */
 export const MEDIA_KEYS = { play: 415, pause: 19, forward: 417, rewind: 412 };
 
+/** True once television mode has been switched on. */
+export const onTelevision = (): boolean => document.documentElement.classList.contains('tv');
+
 export const isTelevision = (): boolean => {
   if (new URLSearchParams(location.search).has('tv')) store.set('tv', '1');
   return store.get('tv') === '1' || /web0s|webos|smart-?tv|netcast/i.test(navigator.userAgent);
@@ -44,73 +47,162 @@ export function distance(from: Box, to: Box, direction: Direction): number | nul
 
 const SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), select, summary';
 
+/**
+ * The control to move to when going up or down: on the nearest line in that direction,
+ * the one closest to where the focus is. Nothing is jumped over to reach something that
+ * is merely better aligned further away.
+ */
+export function nextLine(from: Box, boxes: Box[], direction: 'up' | 'down'): number {
+  const gap = (box: Box) => (direction === 'down' ? box.top - from.bottom : from.top - box.bottom);
+  const beyond = boxes
+    .map((box, index) => ({ box, index, gap: Math.max(0, gap(box)) }))
+    .filter(({ box }) => {
+      const middle = (box.top + box.bottom) / 2;
+      return direction === 'down' ? middle > from.bottom - 2 : middle < from.top + 2;
+    });
+  if (!beyond.length) return -1;
+  const first = beyond.reduce((a, b) => (b.gap < a.gap ? b : a));
+  const reach = first.gap + (first.box.bottom - first.box.top) * 0.7;
+  const aside = (box: Box) => Math.max(0, box.left - from.right, from.left - box.right);
+  return beyond
+    .filter((entry) => entry.gap <= reach)
+    .sort((a, b) => aside(a.box) - aside(b.box) || Math.abs(a.box.left - from.left) - Math.abs(b.box.left - from.left))[0]!
+    .index;
+}
+
 function candidates(): HTMLElement[] {
   // An open window keeps the focus inside itself.
   const scope: ParentNode = document.querySelector('dialog[open]') ?? document;
   return [...scope.querySelectorAll<HTMLElement>(SELECTOR)].filter((element) => {
     if (element.classList.contains('arrow') || element.closest('.idle .player-top, .idle .player-bottom')) return false;
+    // The credits link leads away from the app, where a remote is no help.
+    if (element.closest('.credit')) return false;
     const box = element.getBoundingClientRect();
-    return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== 'hidden';
+    if (!box.width || !box.height) return false;
+    // The newer test is far quicker than working out every element's style.
+    return element.checkVisibility
+      ? element.checkVisibility({ visibilityProperty: true })
+      : getComputedStyle(element).visibility !== 'hidden';
   });
 }
 
+let moved = 0;
+
 function focus(element: HTMLElement): void {
+  // While a button is held down, jumping keeps up; single presses glide.
+  const now = Date.now();
+  const behavior: ScrollBehavior = now - moved < 220 ? 'auto' : 'smooth';
+  moved = now;
   element.focus({ preventScroll: true });
   // The large picture at the top is shown whole.
-  if (element.closest('.hero:not(.detail)')) window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (element.closest('.hero:not(.detail)')) window.scrollTo({ top: 0, behavior });
   else if (element.closest('.track')) {
     // Rows slide sideways by themselves; the page only has to move up or down.
     const box = element.getBoundingClientRect();
-    window.scrollBy({ top: box.top + box.height / 2 - window.innerHeight / 2, behavior: 'smooth' });
-  } else element.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
+    window.scrollTo({ top: window.scrollY + box.top + box.height / 2 - window.innerHeight / 2, behavior });
+  } else element.scrollIntoView({ block: 'center', inline: 'nearest', behavior });
 }
 
-/** The poster to go to when moving from one row to the one above or below it. */
-function neighbourRow(active: HTMLElement, direction: Direction, all: HTMLElement[]): HTMLElement | undefined {
-  const row = active.closest('.track');
-  if (!row || (direction !== 'up' && direction !== 'down')) return undefined;
+/**
+ * Moves between posters by looking only at the row concerned, which stays quick however
+ * large the library is. Answers false when the general search has to decide.
+ */
+function moveInRows(active: HTMLElement, direction: Direction): boolean {
+  const row = active.matches('.tile') ? active.closest('.track') : null;
+  if (!row) return false;
+  if (direction === 'left' || direction === 'right') {
+    const cell = active.closest('.cell');
+    const beside = direction === 'right' ? cell?.nextElementSibling : cell?.previousElementSibling;
+    const tile = beside?.querySelector<HTMLElement>('.tile');
+    if (tile) focus(tile);
+    // The end of a row is the end: pressing on does not jump somewhere else.
+    return Boolean(tile) || direction === 'right';
+  }
   const rows = [...document.querySelectorAll('.track')];
   const next = rows[rows.indexOf(row) + (direction === 'down' ? 1 : -1)];
-  if (!next) return undefined;
+  if (!next) {
+    // Above the first row of the home page, the picture's main button is the natural stop.
+    const main = direction === 'up' ? document.querySelector<HTMLElement>('.hero:not(.detail) .button.primary') : null;
+    if (main) focus(main);
+    return Boolean(main);
+  }
   const from = active.getBoundingClientRect().left;
-  const offset = (element: HTMLElement) => Math.abs(element.getBoundingClientRect().left - from);
-  return all.filter((element) => element.matches('.tile') && next.contains(element)).sort((a, b) => offset(a) - offset(b))[0];
+  let best: HTMLElement | undefined;
+  let nearest = Infinity;
+  for (const tile of next.querySelectorAll<HTMLElement>('.tile')) {
+    const gap = Math.abs(tile.getBoundingClientRect().left - from);
+    if (gap < nearest) [best, nearest] = [tile, gap];
+  }
+  if (best) focus(best);
+  return Boolean(best);
 }
 
 function move(direction: Direction): boolean {
-  const all = candidates();
   const active = document.activeElement as HTMLElement | null;
+  if (active && !document.querySelector('dialog[open]') && moveInRows(active, direction)) return true;
+  const all = candidates();
   if (!active || !all.includes(active)) {
     const first = all.find((e) => e.matches('.button.primary, .tile')) ?? all[0];
     if (first) focus(first);
     return Boolean(first);
   }
-  const below = neighbourRow(active, direction, all);
-  if (below) {
-    focus(below);
-    return true;
-  }
   const from = active.getBoundingClientRect();
+  const others = all.filter((element) => element !== active);
   let best: HTMLElement | null = null;
-  let bestDistance = Infinity;
-  for (const element of all) {
-    if (element === active) continue;
-    const d = distance(from, element.getBoundingClientRect(), direction);
-    if (d !== null && d < bestDistance) [best, bestDistance] = [element, d];
+  if (direction === 'up' || direction === 'down') {
+    // The buttons in a picture's corner stand aside from the way down the page.
+    const way = others.filter((element) => !element.closest('.hero-corner') || active.closest('.hero-corner'));
+    best = way[nextLine(from, way.map((element) => element.getBoundingClientRect()), direction)] ?? null;
+    // Arriving at the seasons lands on the one that is open.
+    const tabs = best?.closest('.tabs');
+    if (tabs && !tabs.contains(active)) best = tabs.querySelector<HTMLElement>('[aria-pressed="true"]') ?? best;
+  } else {
+    let bestDistance = Infinity;
+    for (const element of others) {
+      const d = distance(from, element.getBoundingClientRect(), direction);
+      if (d !== null && d < bestDistance) [best, bestDistance] = [element, d];
+    }
+    // They are reached by going on to the right of the buttons, and left again.
+    const hero = active.closest('.hero');
+    if (!best && hero && direction === 'right') best = hero.querySelector<HTMLElement>('.hero-corner button');
+    if (!best && hero && direction === 'left' && active.closest('.hero-corner')) {
+      best = hero.querySelector<HTMLElement>('.button.primary');
+    }
   }
   if (best) focus(best);
   return Boolean(best);
+}
+
+/** Some televisions leave the pointer remote's wheel to the page; scroll it ourselves then. */
+function wheel(event: WheelEvent): void {
+  if (!event.deltaY || document.querySelector('dialog[open], .player')) return;
+  const before = window.scrollY;
+  setTimeout(() => {
+    if (window.scrollY === before && !event.defaultPrevented) {
+      window.scrollBy({ top: Math.sign(event.deltaY) * window.innerHeight * 0.3, behavior: 'smooth' });
+    }
+  }, 120);
 }
 
 const ARROWS: Record<string, Direction> = {
   ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down',
 };
 
+const pressed = new Set<string>();
+const repeats = new WeakSet<KeyboardEvent>();
+/** True for the further presses a held key sends; not every television marks them. */
+export const isHeld = (event: KeyboardEvent): boolean => event.repeat || repeats.has(event);
+
 export function enableTelevision(): void {
   document.documentElement.classList.add('tv');
+  window.addEventListener('wheel', wheel, { passive: true });
+  window.addEventListener('keyup', (event) => pressed.delete(event.key), true);
+  window.addEventListener('blur', () => pressed.clear());
   window.addEventListener(
     'keydown',
     (event) => {
+      if (pressed.has(event.key)) repeats.add(event);
+      pressed.add(event.key);
       if (event.keyCode === BACK_KEY) {
         event.preventDefault();
         const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
@@ -120,8 +212,12 @@ export function enableTelevision(): void {
       }
       const direction = ARROWS[event.key];
       if (!direction) return;
-      // While a film plays with hidden controls, the arrows belong to the player.
+      // While a film plays with no button selected, the arrows belong to the player, and
+      // so does holding left or right, which winds through the film.
       if (document.querySelector('.player.idle')) return;
+      if (document.querySelector('.player') && document.activeElement === document.body) return;
+      const winding = isHeld(event) && (direction === 'left' || direction === 'right');
+      if (winding && document.querySelector('.player') && !document.querySelector('.player .menu')) return;
       const field = event.target;
       if (field instanceof HTMLInputElement) {
         if (field.type === 'range' && (direction === 'left' || direction === 'right')) return;
@@ -132,6 +228,10 @@ export function enableTelevision(): void {
       if (move(direction)) {
         event.preventDefault();
         event.stopImmediatePropagation();
+      } else if ((direction === 'up' || direction === 'down') && !document.querySelector('.player, dialog[open]')) {
+        // With nothing further to select, the rest of the page can still be seen.
+        event.preventDefault();
+        window.scrollBy({ top: (direction === 'down' ? 0.4 : -0.4) * window.innerHeight, behavior: 'smooth' });
       }
     },
     true,

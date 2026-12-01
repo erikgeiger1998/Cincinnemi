@@ -114,6 +114,7 @@ h1, h2, h3 { line-height: 1.15; margin: 0; }
 .tile small { font-size: 0.8rem; }
 .progress { position: absolute; inset: auto 8px 8px; height: 4px; border-radius: 2px; background: rgb(255 255 255 / 0.35); }
 .progress span { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+.count { position: absolute; left: 8px; top: 8px; z-index: 1; padding: 1px 8px; border-radius: 4px; background: rgb(9 11 18 / 0.85); border: 1px solid var(--accent); font-size: 0.7rem; font-weight: 700; }
 .badge { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; padding: 2px; border-radius: 50%; background: var(--accent); color: var(--accent-text); font-size: 0.75rem; }
 
 .page { padding: 96px var(--gutter) 64px; }
@@ -298,15 +299,6 @@ input[type='range']::-moz-range-thumb { width: 15px; height: 15px; border: 0; bo
 .player .menu button[aria-pressed='true'] { color: var(--accent); font-weight: 650; }
 .player-message { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 11; width: min(90%, 460px); display: grid; justify-items: center; gap: 8px; text-align: center; padding: 24px; background: rgb(19 23 36 / 0.94); border-radius: 16px; }
 
-/* Televisions: seen from across the room and driven by a remote control. */
-.tv { font-size: 112%; }
-.tv :focus { outline: 4px solid var(--text); outline-offset: 3px; }
-.tv .tile:focus { outline: 0; }
-.tv .grid .tile:focus .frame { transform: scale(1.09); box-shadow: 0 14px 34px rgb(0 0 0 / 0.65), 0 0 0 4px var(--accent); }
-.tv .arrow { display: none; }
-.tv .remove { opacity: 1; }
-.tv .player button:focus { background: rgb(255 255 255 / 0.25); }
-
 /* ---- The chosen poster: bigger than its neighbours, and moving ---- */
 .track.choosing { scroll-snap-type: none; }
 .cell.chosen { position: relative; z-index: 3; }
@@ -381,8 +373,9 @@ input[type='range']::-moz-range-thumb { width: 15px; height: 15px; border: 0; bo
 
 /* On touch screens, the poster passing the middle of a row grows as it is swiped. */
 @supports (animation-timeline: view()) {
-  @media (hover: none) and (prefers-reduced-motion: no-preference) {
-    .track .tile .frame { animation: lens linear both; animation-timeline: view(inline); }
+  /* A television also reports no hovering, but has no finger: it is left out. */
+  @media (hover: none) and (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+    html:not(.tv) .track .tile .frame { animation: lens linear both; animation-timeline: view(inline); }
     @keyframes lens { 0%, 100% { transform: scale(0.92); } 50% { transform: scale(1.05); } }
   }
 }
@@ -417,3 +410,67 @@ input[type='range']::-moz-range-thumb { width: 15px; height: 15px; border: 0; bo
   *, *::before, *::after { animation-duration: 0.01ms !important; transition: none !important; }
   .spinner { animation-duration: 1.5s !important; }
 }
+
+/* ---- Televisions: seen from across the room and driven by a remote control ---- */
+html.tv { font-size: clamp(18px, 1.5vw, 40px); --gutter: 3.75vw; }
+.tv :focus { outline: 4px solid var(--text); outline-offset: 3px; }
+.tv .tile:focus { outline: 0; }
+.tv .arrow { display: none; }
+.tv .remove { opacity: 1; }
+.tv .player button:focus { background: rgb(255 255 255 / 0.25); }
+
+/* A taller top bar with everything in it large enough to read from the sofa. */
+.tv .nav { gap: 2.2vw; padding-block: 1.5vw; }
+.tv .nav.solid { background: var(--bg); backdrop-filter: none; }
+.tv .logo { font-size: 1.6rem; }
+.tv .nav .links { gap: 2vw; font-size: 1.1rem; }
+.tv .search { padding: 0.45em 0.9em; }
+.tv .search input { width: 16vw; }
+.tv .surprise { width: 3.4vw; height: 3.4vw; font-size: 1.2rem; }
+.tv .profile-menu > button { width: 3.6vw; }
+.tv .page { padding-top: 8vw; }
+.tv .page.episodes { padding-top: 0; }
+
+.tv .track { --card: 13.6vw; gap: 1vw; padding-block: 1.1vw 1.4vw; }
+.tv .track.wides { --card: 23vw; }
+.tv .track.charts { --card: 20vw; }
+.tv .grid { grid-template-columns: repeat(auto-fill, minmax(13.6vw, 1fr)); gap: 1.8vw 1.1vw; }
+.tv .row { margin-bottom: 0.8vw; }
+.tv .row h2, .tv .categories > h2 { font-size: 1.3rem; }
+.tv .tile strong { font-size: 0.92rem; }
+.tv .tile small, .tv small { font-size: 0.8rem; }
+.tv .hero h1 { font-size: 3.2rem; }
+/* Room for four buttons in the longer languages, below the taller top bar. */
+.tv .hero-text { max-width: 64vw; padding: 9vw var(--gutter) 3vw; }
+.tv .overview { max-width: 54ch; }
+.tv .eyebrow { font-size: 0.8rem; }
+.tv .overview { color: var(--text); }
+.tv .button { padding: 0.6em 1.3em; }
+.tv .round, .tv .round.glass { width: 3.4vw; height: 3.4vw; }
+.tv .dots button { width: 2vw; height: 6px; }
+.tv .shade img { max-height: 5.6vw; }
+.tv .shade b { font-size: 1.2rem; }
+
+/*
+ * Televisions have slow processors. Nothing that makes the page lay itself out again on
+ * every frame is animated, shadows stay simple and rows out of sight are not drawn.
+ */
+.tv .cell, .tv .tile .frame { transition: none; }
+.tv .expanded { animation: none; }
+.tv .cell.chosen .tile .frame { box-shadow: 0 0 0 5px var(--accent); }
+.tv .grid .tile:focus .frame { transform: scale(1.09); box-shadow: 0 0 0 5px var(--accent); }
+.tv .row { content-visibility: auto; contain-intrinsic-size: auto 26vw; }
+.tv .cell.chosen .tile strong { display: none; }
+
+/* A title's page shows where the seasons and episodes begin without scrolling far. */
+.tv .hero.detail { min-height: 62vh; }
+.tv .hero.detail .overview, .tv .season p { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.tv .season img { width: 8vw; }
+.tv .episode { grid-template-columns: 17vw 1fr; }
+.tv .episodes ol { max-width: none; }
+.tv .tabs button { font-size: 1rem; }
+/* Typing an IMDb ID belongs on a phone or computer. */
+.tv .fix { display: none; }
+.tv .menu button:focus { background: rgb(255 255 255 / 0.18); }
+.tv .count { font-size: 0.7rem; }
+

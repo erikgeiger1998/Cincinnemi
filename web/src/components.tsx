@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type AnchorHTMLAttributes, type ReactNode } from 'react';
+import { memo, useEffect, useRef, useState, type AnchorHTMLAttributes, type ReactNode } from 'react';
 import { api, type Card } from './api.ts';
 import { episodeCode, length, progressOf, quality, timeLeft } from './format.ts';
 import { navigate } from './hooks.ts';
@@ -7,6 +7,7 @@ import { Icon } from './icons.tsx';
 import { TitleHeading, TrailerButton } from './media.tsx';
 import { usePeek } from './peek.tsx';
 import { PreviewVideo, useBackdropPreview, usePreview } from './preview.tsx';
+import { onTelevision } from './tv.ts';
 
 export { Icon };
 
@@ -44,6 +45,7 @@ export function Art({ src, title }: { src: string | null; title: string }) {
 /** One line about a title, for under a chosen poster. */
 const summary = (card: Card) =>
   [
+    card.count ? t('{n} films', { n: card.count }) : '',
     card.rating ? `★ ${card.rating.toFixed(1)}` : '',
     card.year,
     card.kind !== 'show' && card.duration ? length(card.duration) : '',
@@ -52,7 +54,8 @@ const summary = (card: Card) =>
     .filter(Boolean)
     .join('  ·  ');
 
-export function Tile({
+/** Drawn again only when something about it changes, so moving along a row stays quick. */
+export const Tile = memo(function Tile({
   card,
   wide = false,
   chosen = false,
@@ -68,16 +71,21 @@ export function Tile({
   const name = episode ? (card.showTitle ?? card.title) : card.title;
   const progress = progressOf(card);
   const detail = episode ? `${episodeCode(card)} · ${card.title}` : (card.year ?? ' ');
-  const preview = usePreview(chosen ? card.id : null, 900);
-  const opens = wide && card.kind !== 'show' ? `/watch/${card.id}` : `/title/${episode ? card.showId : card.id}`;
+  const folder = card.kind === 'collection';
+  const preview = usePreview(chosen ? (card.previewId ?? card.id) : null, onTelevision() ? 1600 : 900);
+  const opens = folder
+    ? `/collection/${card.id}`
+    : wide && card.kind !== 'show'
+      ? `/watch/${card.id}`
+      : `/title/${episode ? card.showId : card.id}`;
   const peek = usePeek(card, opens);
   const tile = (
-    <Link to={opens} className={wide ? 'tile wide' : 'tile'} {...peek.handlers}>
+    <Link to={opens} className={wide ? 'tile wide' : 'tile'} {...(folder ? {} : peek.handlers)}>
       <div className="frame">
-        <Art src={wide ? (card.backdrop ?? card.poster) : (card.poster ?? card.backdrop)} title={name} />
+        <Art src={wide ? (card.thumb ?? card.poster) : (card.poster ?? card.thumb)} title={name} />
         {chosen && (
           <span className="expanded">
-            <Art src={card.backdrop ?? card.poster} title="" />
+            <Art src={card.thumb ?? card.poster} title="" />
             {preview && <PreviewVideo src={preview} />}
             <span className="shade">
               {card.logo ? <img src={card.logo} alt="" /> : <b>{name}</b>}
@@ -85,6 +93,7 @@ export function Tile({
           </span>
         )}
         {card.isNew && !card.watched && !progress && <span className="new">{t('New')}</span>}
+        {folder && <span className="count">{t('{n} films', { n: card.count! })}</span>}
         {card.watched && !progress && (
           <span className="badge" title={t('Watched')}>
             <Icon name="check" />
@@ -123,7 +132,7 @@ export function Tile({
       </button>
     </div>
   );
-}
+});
 
 /** Adds a movie or show to the viewer's list, or takes it out. */
 export function ListButton({ card, onChange }: { card: Card; onChange?: () => void }) {
@@ -145,7 +154,7 @@ export function ListButton({ card, onChange }: { card: Card; onChange?: () => vo
 
 /** Focus from a remote or the keyboard, as opposed to a click or a tap. */
 function selectedWithoutPointer(element: Element): boolean {
-  if (document.documentElement.classList.contains('tv')) return true;
+  if (onTelevision()) return true;
   try {
     return element.matches(':focus-visible');
   } catch {
@@ -179,13 +188,14 @@ export function Row({
     if (!row || index < 0) return;
     const reveal = () => {
       const cells = [...row.children] as HTMLElement[];
-      const usual = Math.min(...cells.map((cell) => cell.offsetWidth));
+      const usual = cells.find((cell) => !cell.classList.contains('chosen'))?.offsetWidth ?? 0;
       const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
       row.scrollTo({ left: index * (usual + gap), behavior: 'smooth' });
     };
     reveal();
     // Again once the poster has grown, as the end of the row has only then moved far enough.
-    const timer = setTimeout(reveal, 320);
+    // On a television it grows at once.
+    const timer = setTimeout(reveal, onTelevision() ? 0 : 320);
     return () => clearTimeout(timer);
   }, [chosen, items]);
 

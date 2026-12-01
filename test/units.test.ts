@@ -160,3 +160,8 @@ test('passwords and limits', async () => {
   assert.deepEqual([limiter.allow('a', 0), limiter.allow('a', 1), limiter.allow('a', 2)], [true, true, false]);
   assert.equal(limiter.allow('a', 1001), true);
 });
+
+test('holding an arrow winds faster the longer it is held', async () => {
+  const { scrubStep } = await import('../web/src/format.ts');
+  assert.deepEqual([0, 7, 8, 19, 20, 100].map(scrubStep), [10, 10, 30, 30, 60, 60]);
+});

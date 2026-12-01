@@ -10,6 +10,7 @@ import type { Db } from './db.ts';
 import { attachment, Downloads } from './downloads.ts';
 import { detectHardware } from './hardware.ts';
 import { contentType, HttpError, readJson, sendFile, sendJson } from './http.ts';
+import { Images, WIDTHS } from './images.ts';
 import { languageKey } from './languages.ts';
 import { seedLibraries } from './libraries.ts';
 import { audioTracks, Library, subtitleTracks, toCard, type ItemRow } from './library.ts';
@@ -44,6 +45,8 @@ export async function createApp(
   await downloads.prepare();
   const previews = new Previews(config, () => hardware, () => transcoder.converting);
   await previews.prepare();
+  const images = new Images(config.ffmpeg, config.dataDir);
+  await images.prepare();
   await mkdir(join(config.dataDir, 'subtitles'), { recursive: true });
   await subtitles.prepare();
 
@@ -168,6 +171,23 @@ export async function createApp(
     await sendFile(req, res, file, { 'Cache-Control': 'private, max-age=604800' });
   });
 
+  signedIn('GET', /^\/api\/collections$/, ({ res }, user) => sendJson(res, 200, library.collections(user.id)));
+
+  signedIn('GET', /^\/api\/collections\/(\d+)$/, ({ res, params }, user) => {
+    const collection = library.collection(user.id, Number(params[0]));
+    if (!collection) throw new HttpError(404, 'That collection is no longer in the library.');
+    sendJson(res, 200, collection);
+  });
+
+  signedIn('GET', /^\/api\/collections\/(\d+)\/(poster|backdrop)$/, async ({ req, res, url, params }, user) => {
+    const kind = params[1] as 'poster' | 'backdrop';
+    const path = library.collectionArt(user.id, Number(params[0]), kind);
+    if (!path || !contentType(path).startsWith('image/')) throw new HttpError(404, 'No artwork.');
+    const width = WIDTHS.find((w) => w === Number(url.searchParams.get('w'))) ?? WIDTHS[1];
+    const file = kind === 'backdrop' ? await images.sized(path, width) : path;
+    await sendFile(req, res, file, { 'Cache-Control': 'private, max-age=604800' });
+  });
+
   signedIn('GET', /^\/api\/surprise$/, ({ res }, user) => {
     const card = library.surprise(user.id);
     if (!card) throw new HttpError(404, 'Your library is empty');
@@ -261,7 +281,7 @@ export async function createApp(
     await sendFile(req, res, path, { 'Cache-Control': 'private, max-age=604800' });
   });
 
-  signedIn('GET', /^\/api\/images\/(\d+)\/(poster|backdrop|logo)$/, async ({ req, res, params }, user) => {
+  signedIn('GET', /^\/api\/images\/(\d+)\/(poster|backdrop|logo)$/, async ({ req, res, url, params }, user) => {
     const item = findItem(user, params[0]);
     const path = {
       poster: item.poster ?? item.show_poster,
@@ -269,7 +289,10 @@ export async function createApp(
       logo: item.logo,
     }[params[1] as 'poster' | 'backdrop' | 'logo'];
     if (!path || !contentType(path).startsWith('image/')) throw new HttpError(404, 'No artwork.');
-    await sendFile(req, res, path, { 'Cache-Control': 'private, max-age=604800' });
+    // Wide pictures are never sent larger than a screen; posters and logos are small already.
+    const width = WIDTHS.find((w) => w === Number(url.searchParams.get('w'))) ?? WIDTHS[1];
+    const file = params[1] === 'backdrop' ? await images.sized(path, width) : path;
+    await sendFile(req, res, file, { 'Cache-Control': 'private, max-age=604800' });
   });
 
   // ---- Playback ----
@@ -350,6 +373,7 @@ export async function createApp(
     }
 
     const next = library.nextEpisode(user.id, item);
+    const sequel = library.nextInCollection(user.id, item);
     const scanned = subtitleTracks(item);
     sendJson(res, 200, {
       ...stream,
@@ -366,6 +390,8 @@ export async function createApp(
       subtitleDownloads: subtitles.available,
       autoplayNext,
       next: next ? toCard(next) : null,
+      // Apart from `next`, which is always an episode.
+      nextFilm: sequel ? toCard(sequel) : null,
     });
   });
 

@@ -39,6 +39,8 @@ export interface ItemRow {
   logo: string | null;
   trailer: string | null;
   hdr: number;
+  collection_id: number | null;
+  released: string | null;
 }
 
 /**
@@ -102,13 +104,16 @@ export function toCard(row: ItemRow) {
     /** A YouTube video id. */
     trailer: row.trailer,
     poster: poster ? `/api/images/${row.id}/poster?v=${version(poster)}` : null,
-    backdrop: backdrop ? `/api/images/${row.id}/backdrop?v=${version(backdrop)}` : null,
+    backdrop: backdrop ? `/api/images/${row.id}/backdrop?v=${version(backdrop)}&w=1920` : null,
+    /** The same picture, small enough for a row. */
+    thumb: backdrop ? `/api/images/${row.id}/backdrop?v=${version(backdrop)}&w=640` : null,
     position: row.position ?? 0,
     watched: row.watched === 1,
     inList: row.listed_at !== null,
     reaction: row.reaction ?? 0,
     // The first filling of a library is not news.
     isNew: row.later === 1 && Date.now() - row.added_at < NEW_FOR_MS,
+    collectionId: row.collection_id,
     showId: row.parent_id,
     showTitle: row.show_title,
     season: row.season,
@@ -237,10 +242,20 @@ export class Library {
       'WHERE progress.user_id IS NOT NULL ORDER BY progress.updated_at DESC, items.id DESC LIMIT 200',
     );
     const shows = new Set<number>();
+    /** Collections that already have their film in the row. */
+    const series = new Set<number>();
     const cards: Card[] = [];
     for (const row of recent) {
       if (row.kind === 'movie') {
-        if (!row.hidden && (row.position ?? 0) >= RESUME_AFTER) cards.push(toCard(row));
+        const taken = row.collection_id !== null && series.has(row.collection_id);
+        if (row.collection_id !== null) series.add(row.collection_id);
+        if (!row.hidden && (row.position ?? 0) >= RESUME_AFTER) {
+          cards.push(toCard(row));
+        } else if (!taken && !row.hidden && row.watched && !row.position) {
+          // Finishing one film of a collection offers the next, as with episodes.
+          const next = this.nextInCollection(userId, row);
+          if (next && !next.watched && !next.position) cards.push(toCard(next));
+        }
       } else if (row.parent_id && !shows.has(row.parent_id)) {
         shows.add(row.parent_id);
         if (row.hidden) continue;
@@ -314,6 +329,89 @@ export class Library {
 
   similar(userId: number, source: ItemRow): Card[] {
     return this.#similar(source, this.#query(userId, TITLES)).slice(0, 12).map(toCard);
+  }
+
+  /** The films of a collection in the order they came out. */
+  #films(userId: number, collectionId: number): ItemRow[] {
+    return this.#query(
+      userId,
+      `WHERE items.kind = 'movie' AND items.collection_id = ?
+       ORDER BY COALESCE(items.released, items.year || '-99'), items.title`,
+      collectionId,
+    );
+  }
+
+  /** The film that follows this one in its collection. */
+  nextInCollection(userId: number, item: ItemRow): ItemRow | undefined {
+    if (item.kind !== 'movie' || !item.collection_id) return undefined;
+    const films = this.#films(userId, item.collection_id);
+    return films[films.findIndex((film) => film.id === item.id) + 1];
+  }
+
+  /** One collection with its films, or nothing when fewer than two of them are here. */
+  collection(userId: number, id: number) {
+    const films = this.#films(userId, id);
+    if (films.length < 2) return undefined;
+    const text = this.#db
+      .prepare(
+        `WITH viewer AS (
+           SELECT COALESCE(json_extract(preferences, '$.appLanguage'), '') AS language FROM users WHERE id = ?
+         )
+         SELECT COALESCE(local.name, base.name) AS name, COALESCE(local.overview, base.overview) AS overview,
+           COALESCE(local.poster, base.poster) AS poster, base.backdrop
+         FROM viewer
+         LEFT JOIN collections AS base ON base.id = ? AND base.language = ''
+         LEFT JOIN collections AS local ON local.id = ? AND local.language = viewer.language AND viewer.language != ''`,
+      )
+      .get(userId, id, id) as { name: string | null; overview: string | null; poster: string | null; backdrop: string | null };
+    // The film to watch now: one left halfway, else the first one not seen.
+    const upNext =
+      films.find((film) => (film.position ?? 0) >= RESUME_AFTER) ?? films.find((film) => !film.watched) ?? films[0]!;
+    const cards = films.map(toCard);
+    const art = (path: string | null, kind: 'poster' | 'backdrop') =>
+      path ? `/api/collections/${id}/${kind}?v=${version(path)}` : null;
+    const backdrop = art(text.backdrop, 'backdrop');
+    return {
+      id,
+      title: text.name ?? cards[0]!.title,
+      overview: text.overview,
+      poster: art(text.poster, 'poster') ?? cards[0]!.poster,
+      backdrop: backdrop ? `${backdrop}&w=1920` : (cards.find((card) => card.backdrop)?.backdrop ?? null),
+      thumb: backdrop ? `${backdrop}&w=640` : (cards.find((card) => card.thumb)?.thumb ?? null),
+      year: cards[0]!.year,
+      rating: Math.max(0, ...cards.map((card) => card.rating ?? 0)) || null,
+      genres: [...new Set(cards.flatMap((card) => card.genres))],
+      count: cards.length,
+      watched: cards.every((card) => card.watched),
+      upNext: toCard(upNext),
+      films: cards,
+    };
+  }
+
+  /** Every collection with at least two films here, by name. */
+  collections(userId: number) {
+    const rows = this.#db
+      .prepare(
+        `SELECT collection_id AS id FROM items WHERE kind = 'movie' AND collection_id IS NOT NULL
+         GROUP BY collection_id HAVING COUNT(*) > 1`,
+      )
+      .all() as { id: number }[];
+    return rows
+      .flatMap(({ id }) => this.collection(userId, id) ?? [])
+      .sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
+  }
+
+  /** The file behind a collection's artwork, in the viewer's language where there is one. */
+  collectionArt(userId: number, id: number, kind: 'poster' | 'backdrop'): string | null {
+    const row = this.#db
+      .prepare(
+        `SELECT ${kind === 'poster' ? 'poster' : 'backdrop'} AS path FROM collections JOIN users ON users.id = ?
+         WHERE collections.id = ? AND ${kind === 'poster' ? 'poster' : 'backdrop'} IS NOT NULL
+           AND language IN ('', COALESCE(json_extract(users.preferences, '$.appLanguage'), ''))
+         ORDER BY language DESC LIMIT 1`,
+      )
+      .get(userId, id) as { path: string } | undefined;
+    return row?.path ?? null;
   }
 
   /** The movies and shows most people on this server watched lately. */
@@ -391,6 +489,8 @@ export class Library {
     return {
       hero: (featured.length ? featured : cards(titles)).slice(0, 5),
       rows,
+      // Kept apart from the rows, whose entries are all single titles.
+      collections: this.collections(userId),
     };
   }
 
@@ -421,8 +521,11 @@ export class Library {
   /** Takes a movie, or a whole show, out of "Continue watching" without losing progress. */
   hideFromContinue(userId: number, item: ItemRow): void {
     this.#db
-      .prepare('UPDATE progress SET hidden = 1 WHERE user_id = ? AND item_id IN (SELECT id FROM items WHERE id = ? OR parent_id = ?)')
-      .run(userId, item.id, item.parent_id ?? item.id);
+      .prepare(
+        `UPDATE progress SET hidden = 1 WHERE user_id = ?
+         AND item_id IN (SELECT id FROM items WHERE id = ? OR parent_id = ? OR collection_id = ?)`,
+      )
+      .run(userId, item.id, item.parent_id ?? item.id, item.collection_id);
   }
 
   counts() {

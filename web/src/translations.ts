@@ -295,4 +295,9 @@ export const TRANSLATIONS: Record<string, [hu: string, ro: string]> = {
   "Prepare previews that play on the home page": ["Mozgó előnézetek készítése a főoldalhoz", "Pregătește previzualizările de pe pagina principală"],
   "Say whether previews are prepared.": ["Add meg, készüljenek-e előnézetek.", "Spune dacă se pregătesc previzualizări."],
   "No such preview.": ["Nincs ilyen előnézet.", "Nu există această previzualizare."],
+  "Collections": ["Gyűjtemények", "Colecții"],
+  "Collection": ["Gyűjtemény", "Colecție"],
+  "{n} films": ["{n} film", "{n} filme"],
+  "Next film": ["Következő film", "Filmul următor"],
+  "That collection is no longer in the library.": ["Ez a gyűjtemény már nincs a könyvtárban.", "Această colecție nu mai este în bibliotecă."],
 };

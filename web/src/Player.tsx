@@ -2,10 +2,10 @@ import Hls from 'hls.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type Playback, type SubtitleChoice } from './api.ts';
 import { Icon, Spinner } from './components.tsx';
-import { clock, episodeCode } from './format.ts';
+import { clock, episodeCode, scrubStep } from './format.ts';
 import { goBack, navigate, store, trackSave } from './hooks.ts';
 import { t } from './i18n.ts';
-import { MEDIA_KEYS } from './tv.ts';
+import { BACK_KEY, isHeld, MEDIA_KEYS, onTelevision } from './tv.ts';
 
 const capabilities = () => {
   const video = document.createElement('video');
@@ -37,6 +37,13 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
   const seekTimer = useRef(0);
   const hideTimer = useRef(0);
   const pendingTime = useRef<number | null>(null);
+  const playButton = useRef<HTMLButtonElement>(null);
+  /** The button last used, so the controls come back with the same one selected. */
+  const lastControl = useRef<HTMLElement | null>(null);
+  /** Where a held arrow has wound to, before the film jumps there. */
+  const winding = useRef<{ to: number; steps: number; at: number } | null>(null);
+  /** A television has its own volume keys and always fills the screen. */
+  const tv = onTelevision();
   const requesting = useRef(false);
   /** The last known place in the film. It outlives the video element. */
   const latest = useRef(0);
@@ -276,6 +283,7 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
   }, []);
 
   const fullscreen = useCallback(() => {
+    if (onTelevision()) return;
     if (document.fullscreenElement) void document.exitFullscreen();
     else if (box.current?.requestFullscreen) void box.current.requestFullscreen();
     // iPhones can only show the video element itself full screen.
@@ -288,24 +296,61 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
     hideTimer.current = window.setTimeout(() => {
       setControls(false);
       // On a television the hidden controls must give up the focus, so arrows seek again.
-      if (document.documentElement.classList.contains('tv')) (document.activeElement as HTMLElement | null)?.blur();
-    }, document.documentElement.classList.contains('tv') ? 5000 : 3200);
+      // A paused film or an open menu keeps its controls, and so the selection.
+      const keep = video.current?.paused || box.current?.querySelector('.menu');
+      if (onTelevision() && !keep) (document.activeElement as HTMLElement | null)?.blur();
+    }, 3000);
   }, []);
 
+  /** Jumps to where a held arrow wound to. */
+  const land = useCallback(() => {
+    const held = winding.current;
+    if (!held) return;
+    winding.current = null;
+    setScrub(null);
+    seek(held.to);
+  }, [seek]);
+
   useEffect(() => {
+    const reach = () =>
+      setTimeout(() => {
+        const last = lastControl.current;
+        (last?.isConnected ? last : playButton.current)?.focus();
+      }, 0);
+    const wind = (direction: number) => {
+      const now = Date.now();
+      const held = winding.current ?? { to: position(), steps: 0, at: 0 };
+      // Held keys repeat faster than anyone can follow.
+      if (now - held.at < 180) return;
+      const length = stream.current?.duration ?? 0;
+      const to = Math.max(0, Math.min(held.to + direction * scrubStep(held.steps), Math.max(0, length - 1)));
+      winding.current = { to, steps: held.steps + 1, at: now };
+      // The timeline shows the place; the film follows once the key is let go.
+      setScrub(to);
+    };
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      wake();
       const onControl = event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement;
+      const sideways = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+      if (sideways && !box.current?.querySelector('.menu')) {
+        const timeline = event.target instanceof HTMLInputElement && event.target.type === 'range' && !event.target.classList.contains('volume');
+        if (isHeld(event) || !onControl || timeline) {
+          event.preventDefault();
+          if (isHeld(event)) wind(sideways);
+          else seek(position() + sideways * 10);
+          return;
+        }
+      }
       if (onControl && [' ', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
       const actions: Record<string, () => void> = {
         ' ': toggle,
         k: toggle,
         f: fullscreen,
         m: () => setMuted((value) => !value),
-        ArrowLeft: () => seek(position() - 10),
-        ArrowRight: () => seek(position() + 10),
-        ArrowUp: () => setVolume((value) => Math.min(1, value + 0.1)),
-        ArrowDown: () => setVolume((value) => Math.max(0, value - 0.1)),
+        // On a television, up and down lead to the buttons instead of changing the volume.
+        ArrowUp: () => (tv ? reach() : setVolume((value) => Math.min(1, value + 0.1))),
+        ArrowDown: () => (tv ? reach() : setVolume((value) => Math.max(0, value - 0.1))),
         Escape: () => !document.fullscreenElement && goBack('/'),
       };
       const remote: Record<number, () => void> = {
@@ -314,22 +359,53 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
         [MEDIA_KEYS.forward]: () => seek(position() + 30),
         [MEDIA_KEYS.rewind]: () => seek(position() - 30),
       };
-      const action = remote[event.keyCode] ?? actions[event.key] ?? (event.key === 'Enter' ? toggle : undefined);
+      const enter = () => {
+        toggle();
+        if (tv) reach();
+      };
+      const action = remote[event.keyCode] ?? actions[event.key] ?? (event.key === 'Enter' ? enter : undefined);
       if (!action) return;
       event.preventDefault();
-      wake();
       action();
     };
+    const onRelease = (event: KeyboardEvent) => {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') land();
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [toggle, fullscreen, seek, wake]);
+    window.addEventListener('keyup', onRelease);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onRelease);
+    };
+  }, [tv, toggle, fullscreen, seek, wake, land]);
+
+  // On a television an open menu takes the focus, and Back closes it before leaving.
+  useEffect(() => {
+    if (!tv || !menu) return;
+    const opener = lastControl.current;
+    const list = box.current?.querySelector('.menu');
+    (list?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? list?.querySelector('button'))?.focus();
+    const back = (event: KeyboardEvent) => {
+      if (event.keyCode !== BACK_KEY) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setMenu(null);
+    };
+    // Ahead of the general Back handling, which would leave the film.
+    window.addEventListener('keydown', back, true);
+    return () => {
+      window.removeEventListener('keydown', back, true);
+      (opener?.isConnected ? opener : playButton.current)?.focus();
+    };
+  }, [tv, menu]);
 
   useEffect(() => {
     if (!video.current) return;
-    video.current.volume = volume;
-    video.current.muted = muted;
-    store.set('volume', String(volume));
-  }, [volume, muted, playback]);
+    // The TV's remote sets how loud it is; a level saved earlier must not quieten it.
+    video.current.volume = tv ? 1 : volume;
+    video.current.muted = !tv && muted;
+    if (!tv) store.set('volume', String(volume));
+  }, [tv, volume, muted, playback]);
 
   // A new stream starts at normal speed, so apply the chosen one again.
   useEffect(() => {
@@ -401,7 +477,9 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
     for (const track of Array.from(tracks)) track.mode = subtitleUrl ? 'showing' : 'disabled';
   }, [subtitleUrl, playback]);
 
-  const next = playback?.next ?? null;
+  // The following episode, or the following film of a collection.
+  const next = playback?.next ?? playback?.nextFilm ?? null;
+  const nextLabel = next?.kind === 'movie' ? t('Next film') : t('Next episode');
   useEffect(() => {
     if (countdown === null || !next) return;
     if (countdown <= 0) {
@@ -429,6 +507,12 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
       ref={box}
       onPointerMove={wake}
       onPointerDown={wake}
+      // Moving between buttons counts as using them, so they stay while someone chooses.
+      onFocus={(event) => {
+        const control = event.target as HTMLElement;
+        if (control.closest('.player-top, .player-bottom') && !control.closest('.menu')) lastControl.current = control;
+        wake();
+      }}
     >
       <video
         ref={video}
@@ -467,7 +551,7 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
           latest.current = duration;
           report(false, duration);
           setEnded(true);
-          if (next && playback?.autoplayNext) setCountdown(8);
+          if (next && playback?.autoplayNext) setCountdown(next.kind === 'episode' ? 8 : 15);
         }}
         onError={() => {
           if (stream.current?.mode === 'direct' && video.current?.error) {
@@ -492,7 +576,7 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
             } else seek(marker.end);
           }}
         >
-          {t(marker.kind === 'intro' ? 'Skip intro' : next ? 'Next episode' : 'Skip credits')}
+          {marker.kind === 'intro' ? t('Skip intro') : next ? nextLabel : t('Skip credits')}
         </button>
       )}
 
@@ -514,7 +598,7 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
       {ended && next && (
         <div className="player-message">
           <p>
-            {t('Next: {title}', { title: `${episodeCode(next)} · ${next.title}` })}
+            {t('Next: {title}', { title: next.kind === 'episode' ? `${episodeCode(next)} · ${next.title}` : next.title })}
             {countdown !== null && ` ${t('in {n}', { n: countdown })}`}
           </p>
           <div className="actions">
@@ -572,7 +656,7 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
         </div>
 
         <div className="buttons">
-          <button aria-label={t(paused ? 'Play' : 'Pause')} onClick={toggle}>
+          <button ref={playButton} aria-label={t(paused ? 'Play' : 'Pause')} onClick={toggle}>
             <Icon name={paused ? 'play' : 'pause'} />
           </button>
           <button aria-label={t('Back 10 seconds')} onClick={() => seek(position() - 10)}>
@@ -581,26 +665,30 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
           <button aria-label={t('Forward 10 seconds')} onClick={() => seek(position() + 10)}>
             <Icon name="forward" />
           </button>
-          <button aria-label={t(muted ? 'Unmute' : 'Mute')} onClick={() => setMuted(!muted)}>
-            <Icon name={muted || volume === 0 ? 'muted' : 'volume'} />
-          </button>
-          <input
-            className="volume"
-            type="range"
-            aria-label={t('Volume')}
-            min={0}
-            max={1}
-            step={0.05}
-            value={muted ? 0 : volume}
-            style={{ '--filled': `${(muted ? 0 : volume) * 100}%` } as React.CSSProperties}
-            onChange={(e) => {
-              setVolume(Number(e.target.value));
-              setMuted(false);
-            }}
-          />
+          {!tv && (
+            <>
+              <button aria-label={t(muted ? 'Unmute' : 'Mute')} onClick={() => setMuted(!muted)}>
+                <Icon name={muted || volume === 0 ? 'muted' : 'volume'} />
+              </button>
+              <input
+                className="volume"
+                type="range"
+                aria-label={t('Volume')}
+                min={0}
+                max={1}
+                step={0.05}
+                value={muted ? 0 : volume}
+                style={{ '--filled': `${(muted ? 0 : volume) * 100}%` } as React.CSSProperties}
+                onChange={(e) => {
+                  setVolume(Number(e.target.value));
+                  setMuted(false);
+                }}
+              />
+            </>
+          )}
           <span className="spacer" />
           {next && (
-            <button aria-label={t('Next episode')} onClick={() => navigate(`/watch/${next.id}`, true)}>
+            <button aria-label={nextLabel} onClick={() => navigate(`/watch/${next.id}`, true)}>
               <Icon name="next" />
             </button>
           )}
@@ -627,7 +715,7 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
           >
             <Icon name="speed" />
           </button>
-          {document.pictureInPictureEnabled && (
+          {!tv && document.pictureInPictureEnabled && (
             <button
               aria-label={t('Picture in picture')}
               onClick={() => {
@@ -638,9 +726,11 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
               <Icon name="pip" />
             </button>
           )}
-          <button aria-label={t('Full screen')} onClick={fullscreen}>
-            <Icon name="fullscreen" />
-          </button>
+          {!tv && (
+            <button aria-label={t('Full screen')} onClick={fullscreen}>
+              <Icon name="fullscreen" />
+            </button>
+          )}
         </div>
 
         {menu && playback && (

@@ -66,7 +66,13 @@ export interface DownloadInfo {
 
 export interface Card {
   id: number;
-  kind: 'movie' | 'show' | 'episode';
+  /** A collection is drawn like a title, but opens its list of films. */
+  kind: 'movie' | 'show' | 'episode' | 'collection';
+  /** The collection a film belongs to. */
+  collectionId: number | null;
+  /** For a collection: how many films, and which one its preview shows. */
+  count?: number;
+  previewId?: number;
   title: string;
   year: number | null;
   overview: string | null;
@@ -76,6 +82,7 @@ export interface Card {
   height: number | null;
   poster: string | null;
   backdrop: string | null;
+  thumb: string | null;
   logo: string | null;
   trailer: string | null;
   position: number;
@@ -88,6 +95,24 @@ export interface Card {
   showTitle: string | null;
   season: number | null;
   episode: number | null;
+}
+
+export interface Collection {
+  id: number;
+  title: string;
+  overview: string | null;
+  poster: string | null;
+  backdrop: string | null;
+  thumb: string | null;
+  year: number | null;
+  rating: number | null;
+  genres: string[];
+  count: number;
+  watched: boolean;
+  /** The film to watch now. */
+  upNext: Card;
+  /** In the order they came out. */
+  films: Card[];
 }
 
 export interface Marker {
@@ -131,6 +156,7 @@ export interface Home {
   unmatched: number;
   hero: Card[];
   rows: { key: string; title: string; values?: Record<string, string>; items: Card[] }[];
+  collections: Collection[];
 }
 
 export interface Playback {
@@ -154,6 +180,8 @@ export interface Playback {
   subtitleDownloads: boolean;
   autoplayNext: boolean;
   next: Card | null;
+  /** The following film of a collection. */
+  nextFilm: Card | null;
 }
 
 export interface ScanInfo {

@@ -44,3 +44,7 @@ export function size(bytes: number): string {
 
 export const progressOf = (card: Card) =>
   card.duration && card.position ? Math.min(1, card.position / card.duration) : 0;
+
+/** How far each step jumps while an arrow is held down: further the longer it is held. */
+export const scrubStep = (steps: number) => (steps < 8 ? 10 : steps < 20 ? 30 : 60);
+

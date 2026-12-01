@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { api, type Card, type Detail, type Home, type User } from './api.ts';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { api, type Card, type Collection, type Detail, type Home, type User } from './api.ts';
 import { Art, Facts, Hero, Icon, Link, ListButton, Notice, Row, Spinner, Tile } from './components.tsx';
 import { episodeCode, length, progressOf, timeLeft } from './format.ts';
 import { navigate, useApi } from './hooks.ts';
@@ -35,6 +35,32 @@ const HomeSkeleton = () => (
     ))}
   </div>
 );
+
+/** A collection as one entry among titles: a folder of films. */
+function folder(collection: Collection): Card {
+  return {
+    ...collection.upNext,
+    id: collection.id,
+    kind: 'collection',
+    title: collection.title,
+    overview: collection.overview,
+    year: collection.year,
+    rating: collection.rating,
+    genres: collection.genres,
+    poster: collection.poster,
+    backdrop: collection.backdrop,
+    thumb: collection.thumb,
+    logo: null,
+    trailer: null,
+    duration: null,
+    height: null,
+    position: 0,
+    watched: collection.watched,
+    isNew: false,
+    count: collection.count,
+    previewId: collection.upNext.id,
+  };
+}
 
 export function HomePage({ user }: { user: User }) {
   const { data, error, reload } = useApi<Home>('/home');
@@ -72,11 +98,16 @@ export function HomePage({ user }: { user: User }) {
             </Link>
           </div>
         )}
-        {data.rows.map((row) => {
+        {data.rows.map((row, index) => {
           const resume = row.key === 'continue';
+          // Collections follow the viewer's own rows.
+          const here = index === data.rows.findIndex((r) => r.key !== 'continue' && r.key !== 'list');
           return (
+            <Fragment key={`${row.key}-${row.title}`}>
+              {here && data.collections?.length > 0 && (
+                <Row title={t('Collections')} items={data.collections.map(folder)} />
+              )}
             <Row
-              key={`${row.key}-${row.title}`}
               // Category names come from the library, already in the viewer's language.
               title={row.key === 'genre' ? row.title : t(row.title, row.values)}
               items={row.items}
@@ -88,6 +119,7 @@ export function HomePage({ user }: { user: User }) {
                   : undefined
               }
             />
+            </Fragment>
           );
         })}
       </div>
@@ -99,16 +131,28 @@ function Grid({ items }: { items: Card[] }) {
   return (
     <div className="grid">
       {items.map((card) => (
-        <Tile key={card.id} card={card} />
+        <Tile key={`${card.kind}-${card.id}`} card={card} />
       ))}
     </div>
   );
 }
 
 export function BrowsePage({ kind }: { kind: 'movies' | 'shows' }) {
-  const { data, error, reload } = useApi<Card[]>(`/${kind}`);
+  const titles = useApi<Card[]>(`/${kind}`);
+  const { data: collections } = useApi<Collection[]>('/collections');
   const [genre, setGenre] = useState('');
   const [sort, setSort] = useState('title');
+  // Films that belong together stand in their folder instead of one by one.
+  const data = useMemo(() => {
+    if (!titles.data || !collections) return undefined;
+    if (kind !== 'movies') return titles.data;
+    const inside = new Set(collections.flatMap((c) => c.films.map((film) => film.id)));
+    const sortKey = (card: Card) => card.title.replace(/^(the|a|az) /i, '');
+    return [...titles.data.filter((card) => !inside.has(card.id)), ...collections.map(folder)].sort((a, b) =>
+      sortKey(a).localeCompare(sortKey(b), undefined, { numeric: true }),
+    );
+  }, [titles.data, collections, kind]);
+  const { error, reload } = titles;
   if (!data) return error ? <Failed error={error} retry={reload} /> : <Spinner />;
 
   const genres = [...new Set(data.flatMap((card) => card.genres))].sort();
@@ -186,8 +230,8 @@ export function SearchPage({ query }: { query: string }) {
 }
 
 /** The large picture of a title, which starts moving after a moment. */
-function Showcase({ card, children }: { card: Detail; children: React.ReactNode }) {
-  const preview = useBackdropPreview(card.id, 2500);
+function Showcase({ card, previewId, children }: { card: Card; previewId?: number; children: React.ReactNode }) {
+  const preview = useBackdropPreview(previewId ?? card.id, 2500);
   return (
     <header ref={preview.ref} className={preview.playing ? 'hero detail playing' : 'hero detail'}>
       <div className="hero-art">
@@ -206,6 +250,85 @@ function endsAt(card: Card): string | undefined {
   if (left <= 0) return undefined;
   const time = new Date(Date.now() + left * 1000).toLocaleTimeString(language(), { hour: '2-digit', minute: '2-digit' });
   return t('Ends at {time}', { time });
+}
+
+/** Films that belong together, listed in order like the episodes of a season. */
+export function CollectionPage({ id }: { id: string }) {
+  const { data, error, reload } = useApi<Collection>(`/collections/${id}`);
+  if (!data) return error ? <Failed error={error} retry={reload} /> : <Spinner />;
+  const target = data.upNext;
+  const mark = (film: Card) =>
+    api(`/items/${film.id}/watched`, { body: { watched: !film.watched } }).then(reload, reload);
+  return (
+    <>
+      <Showcase card={folder(data)} previewId={target.id}>
+        <span className="eyebrow">{t('Collection')}</span>
+        <h1>{data.title}</h1>
+        <p className="facts">
+          <span>{t('{n} films', { n: data.count })}</span>
+          <span>
+            {data.films[0]!.year}–{data.films.at(-1)!.year}
+          </span>
+          {data.genres.slice(0, 3).map((genre) => (
+            <span key={genre}>{genre}</span>
+          ))}
+        </p>
+        {data.overview && <p className="overview">{data.overview}</p>}
+        <div className="actions">
+          <Link to={`/watch/${target.id}`} className="button primary">
+            <Icon name="play" /> {t(target.position ? 'Resume' : 'Play')}: {target.title}
+          </Link>
+        </div>
+      </Showcase>
+      <main className="page episodes">
+        <ol>
+          {data.films.map((film, index) => (
+            <li key={film.id}>
+              <Link to={`/title/${film.id}`} className="episode">
+                <div className="frame">
+                  <Art src={film.thumb ?? film.poster} title={film.title} />
+                  {progressOf(film) > 0 && (
+                    <span className="progress">
+                      <span style={{ width: `${progressOf(film) * 100}%` }} />
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <h3>
+                    {index + 1}. {film.title}
+                  </h3>
+                  <small>
+                    {[film.year, film.position ? timeLeft(film) : length(film.duration)].filter(Boolean).join(' · ')}
+                  </small>
+                  {film.overview && <p>{film.overview}</p>}
+                </div>
+              </Link>
+              <button
+                className={film.watched ? 'round on' : 'round'}
+                aria-pressed={film.watched}
+                aria-label={t(film.watched ? 'Mark as unwatched' : 'Mark as watched')}
+                title={t(film.watched ? 'Mark as unwatched' : 'Mark as watched')}
+                onClick={() => mark(film)}
+              >
+                <Icon name="check" />
+              </button>
+            </li>
+          ))}
+        </ol>
+      </main>
+    </>
+  );
+}
+
+/** On a film's own page: the rest of its collection. */
+function SameCollection({ id }: { id: number }) {
+  const { data } = useApi<Collection>(`/collections/${id}`);
+  if (!data) return null;
+  return (
+    <div className="similar">
+      <Row title={data.title} items={[folder(data), ...data.films]} />
+    </div>
+  );
 }
 
 export function TitlePage({ id, admin, downloads }: { id: string; admin: boolean; downloads: boolean }) {
@@ -371,6 +494,7 @@ export function TitlePage({ id, admin, downloads }: { id: string; admin: boolean
           </ol>
         </main>
       )}
+      {data.collectionId && <SameCollection id={data.collectionId} />}
       {data.similar.length > 0 && (
         <div className="similar">
           <Row title={t('More like this')} items={data.similar} />

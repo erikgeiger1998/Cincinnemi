@@ -154,6 +154,23 @@ describe('previews on a running server', () => {
     assert.deepEqual(await json(`/api/items/${id('movie')}/preview`), { status: 'unavailable', url: null });
   });
 
+  test('wide pictures are sent no larger than needed', async () => {
+    const picture = join(root, 'huge.jpg');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=3840x2160', '-frames:v', '1', picture]);
+    db.prepare("UPDATE items SET backdrop = ? WHERE kind = 'movie'").run(picture);
+    const [card] = await json('/api/movies');
+    const width = async (url: string) => {
+      const copy = join(root, 'received.jpg');
+      writeFileSync(copy, Buffer.from(await (await call(url)).arrayBuffer()));
+      return (await probe('ffprobe', copy)).width;
+    };
+    assert.equal(await width(card.thumb), 640);
+    assert.equal(await width(card.backdrop), 1920);
+    // Any other size asked for is answered with the screen-sized copy.
+    assert.equal(await width(card.thumb.replace('w=640', 'w=7')), 1920);
+    assert.equal(readdirSync(join(config.dataDir, 'thumbs')).length, 2);
+  });
+
   test('surprises, and what counts as new', async () => {
     const card = await json('/api/surprise');
     assert.ok(['movie', 'show'].includes(card.kind));
