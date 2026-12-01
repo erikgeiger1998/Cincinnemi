@@ -118,6 +118,18 @@ generate their own video files.
 Use Cincinnemi only with media you have the right to store and stream. It is an
 independent project, not affiliated with Jellyfin, Plex, Netflix or Amazon.
 
-This product uses the TMDB API but is not endorsed or certified by TMDB.
+## Credits
+
+<a href="https://www.themoviedb.org"><img src="web/public/tmdb-logo.svg" alt="TMDB" width="120"></a>
+
+This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise
+approved by TMDB.
+
+TMDB lookups are optional and each installation uses its own API key. Commercial use
+requires a separate agreement with TMDB, see its
+[API terms](https://www.themoviedb.org/api-terms-of-use). The TMDB logo belongs to TMDB
+and is not covered by this project's license.
+
+## License
 
 Licensed under the [GNU General Public License v3.0 or later](LICENSE).

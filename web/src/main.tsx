@@ -55,6 +55,19 @@ function Nav({ url }: { url: URL }) {
   );
 }
 
+/** Attribution that TMDB's API terms require wherever its data is used. */
+function Credits() {
+  return (
+    <footer className="credit">
+      <h2>Credits</h2>
+      <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">
+        <img src="/tmdb-logo.svg" alt="TMDB" width="108" height="14" />
+      </a>
+      <p>This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</p>
+    </footer>
+  );
+}
+
 function App() {
   const { data, error, reload } = useApi<Status>('/status');
   const url = useLocation();
@@ -114,9 +127,7 @@ function App() {
           </Link>
         </Notice>
       )}
-      {data.tmdb && (
-        <footer className="credit">This product uses the TMDB API but is not endorsed or certified by TMDB.</footer>
-      )}
+      {data.tmdb && <Credits />}
     </>
   );
 }

@@ -156,7 +156,9 @@ form p { margin: 0; }
 .sign-in label, .sign-in .button { width: 100%; }
 
 .notice { min-height: 80vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 90px 20px; }
-.credit { padding: 20px var(--gutter); color: var(--muted); font-size: 0.75rem; text-align: center; }
+.credit { display: grid; justify-items: center; gap: 8px; padding: 24px var(--gutter); color: var(--muted); font-size: 0.75rem; text-align: center; }
+.credit h2 { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.12em; }
+.credit p { margin: 0; }
 .spinner {
   position: fixed; top: calc(50% - 24px); left: calc(50% - 24px); width: 48px; height: 48px; border-radius: 50%;
   border: 4px solid rgb(255 255 255 / 0.15); border-top-color: var(--accent);
