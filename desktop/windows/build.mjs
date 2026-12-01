@@ -49,7 +49,8 @@ async function download(url, name, expected) {
 function unzip(zip, folder) {
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
-  if (windows) run('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -Force -LiteralPath '${zip}' -DestinationPath '${folder}'`]);
+  // Windows has had a tar that reads zip files since 2018; PowerShell's Expand-Archive fails on some machines.
+  if (windows) run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', zip, '-C', folder]);
   else run('unzip', ['-q', '-o', zip, '-d', folder]);
 }
 
