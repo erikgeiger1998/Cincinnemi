@@ -322,6 +322,14 @@ const _translations = <String, (String, String)>{
   'On': ('Be', 'Pornit'),
   'Turn sound on': ('Hang bekapcsolása', 'Pornește sunetul'),
   'Turn sound off': ('Hang kikapcsolása', 'Oprește sunetul'),
+  'Collections': ('Gyűjtemények', 'Colecții'),
+  'Collection': ('Gyűjtemény', 'Colecție'),
+  '{n} films': ('{n} film', '{n} filme'),
+  'Next film': ('Következő film', 'Filmul următor'),
+  'That collection is no longer in the library.': (
+    'Ez a gyűjtemény már nincs a könyvtárban.',
+    'Această colecție nu mai este în bibliotecă.',
+  ),
 };
 
 String _language = 'en';

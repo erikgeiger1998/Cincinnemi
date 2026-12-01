@@ -1,6 +1,6 @@
 {
   "name": "cincinnemi",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "A self-hosted streaming server for your own movies and TV shows.",
   "license": "GPL-3.0-or-later",
   "type": "module",

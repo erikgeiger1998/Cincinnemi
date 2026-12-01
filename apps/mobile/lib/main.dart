@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -117,10 +118,18 @@ class _CincinnemiAppState extends State<CincinnemiApp>
     },
     home: _first(),
     // A touch goes back to showing no selection.
-    builder: (_, child) => Listener(
-      onPointerDown: (_) => FocusManager.instance.highlightStrategy =
-          FocusHighlightStrategy.automatic,
-      child: child,
-    ),
+    builder: (context, child) {
+      final screen = MediaQuery.of(context);
+      final touch = Listener(
+        onPointerDown: (_) => FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.automatic,
+        child: child,
+      );
+      if (!isTelevision(screen.size, defaultTargetPlatform)) return touch;
+      return MediaQuery(
+        data: screen.copyWith(textScaler: const TextScaler.linear(1.22)),
+        child: touch,
+      );
+    },
   );
 }

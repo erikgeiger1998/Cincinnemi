@@ -3,6 +3,7 @@
 //   flutter test integration_test -d <device> \
 //     --dart-define=SERVER=127.0.0.1 --dart-define=USER=name --dart-define=PASSWORD=secret
 import 'package:cincinnemi/main.dart';
+import 'package:cincinnemi/screens/collection.dart';
 import 'package:cincinnemi/screens/player.dart';
 import 'package:cincinnemi/session.dart';
 import 'package:cincinnemi/widgets.dart';
@@ -165,5 +166,23 @@ void main() {
     await show(tester, 'home again');
     await tester.tap(find.byKey(const ValueKey('tab-3')));
     await show(tester, 'profile');
+    // A collection folder opens its list of films, in order.
+    await tester.tap(find.byKey(const ValueKey('tab-0')));
+    await until(tester, find.byType(PosterTile));
+    final folder = find.byWidgetPredicate(
+      (w) => w is PosterTile && w.item.isCollection,
+    );
+    await tester.scrollUntilVisible(
+      folder,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.ensureVisible(folder.first);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.tap(folder.first);
+    await until(tester, find.byType(CollectionScreen));
+    await until(tester, find.byKey(const ValueKey('play')));
+    await show(tester, 'collection');
   });
 }

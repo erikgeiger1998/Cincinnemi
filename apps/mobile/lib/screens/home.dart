@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../api.dart';
@@ -8,10 +9,12 @@ import '../i18n.dart';
 import '../icons.dart';
 import '../models.dart';
 import '../preview.dart';
+import '../screen.dart';
 import '../session.dart';
 import '../theme.dart';
 import '../ui.dart';
 import '../widgets.dart';
+import 'collection.dart';
 import 'player.dart';
 import 'title.dart';
 
@@ -38,7 +41,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _open(Item item, {bool play = false}) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => play && !item.isShow
+        builder: (_) => item.isCollection
+            ? CollectionScreen(session: session, collectionId: item.id)
+            : play && !item.isShow
             ? PlayerScreen(session: session, itemId: item.id)
             : TitleScreen(
                 session: session,
@@ -104,7 +109,10 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
     );
     // The dock floats above the page. Pictures run beneath it; text stays clear of it.
-    final inset = wide ? 100.0 + MediaQuery.paddingOf(context).left : 0.0;
+    final tv = isTelevision(MediaQuery.sizeOf(context), defaultTargetPlatform);
+    final inset = tv
+        ? Rail.closed
+        : (wide ? 100.0 + MediaQuery.paddingOf(context).left : 0.0);
     final content = _tab == 0
         ? page
         : Padding(
@@ -117,22 +125,37 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Stack(
           children: [
             Positioned.fill(child: content),
-            wide
-                ? Positioned(
-                    left: 12,
-                    top: 0,
-                    bottom: 0,
-                    child: SafeArea(right: false, child: Center(child: dock)),
-                  )
-                : Positioned(
-                    left: 16,
-                    right: 16,
-                    bottom: 0,
-                    child: SafeArea(
-                      minimum: const EdgeInsets.only(bottom: 14),
-                      child: dock,
+            if (tv)
+              // A television has a menu that opens when the remote reaches it.
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                child: Rail(
+                  selected: _tab,
+                  onSelect: (i) => setState(() => _tab = i),
+                  entries: [
+                    for (final i in [3, 1, 0, 2]) (i, dock.entries[i]),
+                  ],
+                ),
+              )
+            else
+              wide
+                  ? Positioned(
+                      left: 12,
+                      top: 0,
+                      bottom: 0,
+                      child: SafeArea(right: false, child: Center(child: dock)),
+                    )
+                  : Positioned(
+                      left: 16,
+                      right: 16,
+                      bottom: 0,
+                      child: SafeArea(
+                        minimum: const EdgeInsets.only(bottom: 14),
+                        child: dock,
+                      ),
                     ),
-                  ),
           ],
         ),
       ),
@@ -169,10 +192,23 @@ class _Feed extends StatelessWidget {
   Widget build(BuildContext context) => Loader<(List<Item>, List<HomeRow>)>(
     load: () async {
       final json = await api.get('/api/home') as Json;
-      return (
-        Item.list(json['hero']),
-        [for (final row in json['rows'] as List) HomeRow(row as Json)],
-      );
+      final rows = [
+        for (final row in json['rows'] as List) HomeRow(row as Json),
+      ];
+      final folders = [
+        for (final c in Collection.list(json['collections'])) c.asItem,
+      ];
+      if (folders.isNotEmpty) {
+        // Collections follow the viewer's own rows.
+        final at = rows.indexWhere(
+          (r) => r.key != 'continue' && r.key != 'list',
+        );
+        rows.insert(
+          at < 0 ? rows.length : at,
+          HomeRow.of('collections', 'Collections', folders),
+        );
+      }
+      return (Item.list(json['hero']), rows);
     },
     builder: (context, data, reload) {
       final (hero, rows) = data;

@@ -17,6 +17,14 @@ bool browsingOrientation() {
   return true;
 }
 
+/// A television: wide, and between a phone and a tablet in size. It is watched from
+/// across the room, so its text is shown larger.
+bool isTelevision(Size size, TargetPlatform platform) =>
+    platform == TargetPlatform.android &&
+    size.width > size.height &&
+    size.shortestSide >= 500 &&
+    size.shortestSide < 600;
+
 final _remoteKeys = {
   LogicalKeyboardKey.arrowUp,
   LogicalKeyboardKey.arrowDown,

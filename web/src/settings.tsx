@@ -9,6 +9,7 @@ import { LANGUAGES, languageName } from './format.ts';
 import { navigate, useApi } from './hooks.ts';
 import { INTERFACE_LANGUAGES, t } from './i18n.ts';
 import { MatchForm } from './match.tsx';
+import { onTelevision } from './tv.ts';
 import { ConfirmButton, Field, Form } from './ui.tsx';
 
 // ---- Your profile ----
@@ -677,6 +678,13 @@ function ServerPage({ onChange }: { onChange: () => void }) {
   );
 }
 
+/** Ends this profile's turn, or signs it out, and goes back to the start. */
+const leave = (path: string, onChange: () => void) =>
+  api(path, { method: 'POST' }).finally(() => {
+    navigate('/', true);
+    onChange();
+  });
+
 export function SettingsPage({ user, section, onChange }: { user: User; section: string; onChange: () => void }) {
   const tabs = [
     ['profile', 'My profile'],
@@ -697,6 +705,17 @@ export function SettingsPage({ user, section, onChange }: { user: User; section:
       <div className="page-head">
         <h1>{t('Settings')}</h1>
       </div>
+      {onTelevision() && (
+        // The television's menu has no drop-down, so leaving is done from here.
+        <div className="actions tv-leave">
+          <button className="button" onClick={() => leave('/profiles/leave', onChange)}>
+            {t('Switch or add profile')}
+          </button>
+          <button className="button" onClick={() => leave('/logout', onChange)}>
+            {t('Sign out')}
+          </button>
+        </div>
+      )}
       <div className="tabs">
         {tabs.map(([id, label]) => (
           <Link key={id} to={`/settings/${id}`} aria-current={section === id ? 'page' : undefined}>

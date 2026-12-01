@@ -7,6 +7,7 @@ import { language, t } from './i18n.ts';
 import { MatchForm } from './match.tsx';
 import { DownloadButton, TitleHeading, TrailerButton } from './media.tsx';
 import { useBackdropPreview } from './preview.tsx';
+import { onTelevision } from './tv.ts';
 
 function Failed({ error, retry }: { error: string; retry: () => void }) {
   return (
@@ -224,6 +225,18 @@ export function SearchPage({ query }: { query: string }) {
       <div className="page-head">
         <h1>{settled ? t('Results for “{query}”', { query: settled }) : t('Search your library')}</h1>
       </div>
+      {/* A television has no top bar, so its search box is on the page. */}
+      {onTelevision() && (
+        <input
+          className="tv-search"
+          type="search"
+          autoFocus
+          placeholder={t('Search')}
+          aria-label={t('Search')}
+          value={query}
+          onChange={(e) => navigate(`/search?q=${encodeURIComponent(e.target.value)}`, true)}
+        />
+      )}
       {!data ? <Spinner /> : data.length ? <Grid items={data} /> : settled && <p className="muted">{t('No matches.')}</p>}
     </main>
   );

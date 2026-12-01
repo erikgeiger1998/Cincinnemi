@@ -137,10 +137,54 @@ function moveInRows(active: HTMLElement, direction: Direction): boolean {
   return Boolean(best);
 }
 
+/** The page last left for the menu, so that going right returns to the same place. */
+let left: HTMLElement | null = null;
+
+/** Moves within the side menu, and between it and the page. */
+function moveInMenu(active: HTMLElement, direction: Direction): boolean {
+  const rail = active.closest('.rail');
+  if (!rail) return false;
+  if (direction === 'up' || direction === 'down') {
+    const items = [...rail.querySelectorAll<HTMLElement>('.rail-item')];
+    const next = items[items.indexOf(active) + (direction === 'down' ? 1 : -1)];
+    if (next) next.focus();
+  } else if (direction === 'right') {
+    if (left?.isConnected) focus(left);
+    else focusPage();
+  }
+  // The menu is left only to the right.
+  return true;
+}
+
+function openMenu(from: HTMLElement): boolean {
+  const item =
+    document.querySelector<HTMLElement>('.rail-item[aria-current="page"]') ??
+    document.querySelector<HTMLElement>('.rail-item[data-home]');
+  if (!item) return false;
+  left = from;
+  item.focus();
+  return true;
+}
+
+const inPage = (element: HTMLElement) => !element.closest('.rail');
+
+/** Selects the first thing on the page, waiting a moment for it to load. */
+export function focusPage(tries = 20): void {
+  setTimeout(() => {
+    const first = document.querySelector<HTMLElement>(
+      '.with-rail .tv-search, .with-rail .button.primary, .with-rail .tile, .with-rail .tabs a, .with-rail .tabs button',
+    );
+    if (first) focus(first);
+    else if (tries > 0) focusPage(tries - 1);
+  }, 150);
+}
+
 function move(direction: Direction): boolean {
   const active = document.activeElement as HTMLElement | null;
-  if (active && !document.querySelector('dialog[open]') && moveInRows(active, direction)) return true;
-  const all = candidates();
+  const dialog = document.querySelector('dialog[open]');
+  if (active && !dialog && (moveInMenu(active, direction) || moveInRows(active, direction))) return true;
+  // The menu is entered from the page's left edge, never by moving up or down.
+  const all = candidates().filter(inPage);
   if (!active || !all.includes(active)) {
     const first = all.find((e) => e.matches('.button.primary, .tile')) ?? all[0];
     if (first) focus(first);
@@ -170,6 +214,7 @@ function move(direction: Direction): boolean {
     }
   }
   if (best) focus(best);
+  else if (direction === 'left' && !dialog) return openMenu(active);
   return Boolean(best);
 }
 

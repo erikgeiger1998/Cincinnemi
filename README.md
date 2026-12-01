@@ -4,7 +4,7 @@ A self-hosted media server for your own movies and TV shows. It runs on your har
 reads your video folders and gives everyone in your home a modern streaming interface in
 the browser, and in apps for phones, tablets and televisions.
 
-Current version: 0.4.0. The project is young, so please report problems you find.
+Current version: 0.5.0. The project is young, so please report problems you find.
 
 ## Contents
 
@@ -30,6 +30,7 @@ Current version: 0.4.0. The project is young, so please report problems you find
 - The selected poster grows and starts playing, with a mouse, a remote or a long press
 - **Surprise me** picks something to watch, and recent additions are marked **New**
 - Film collections in one folder, watched in release order like a series
+- On televisions, a side menu that opens when the remote reaches it
 - Trailers, when TMDB lists one
 - Featured titles, continue watching, new additions, popular titles and highly rated ones
 - A row for every category in your library, on the home page and the movie and show pages
@@ -236,7 +237,7 @@ ares-package apps/webos -o apps/dist
 ```
 
 ```bash
-ares-install --device <tv-name> apps/dist/org.cincinnemi.tv_0.4.0_all.ipk
+ares-install --device <tv-name> apps/dist/org.cincinnemi.tv_0.5.0_all.ipk
 ```
 
 LG ends developer sessions after a while and then removes such apps. Extend the session
@@ -285,8 +286,7 @@ learns the address of your server's site.
 With a TMDB key, films that TMDB groups together, such as a trilogy, are gathered into a
 collection as soon as two of them are in your library. Collections have their own row on
 the home page and stand in place of their films on the **Movies** page. They list the
-films in release order, and the next one follows when a film ends. The phone and Google
-TV apps do not show collection folders yet.
+films in release order, and the next one follows when a film ends.
 
 ### Previews
 

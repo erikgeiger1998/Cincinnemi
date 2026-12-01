@@ -6,6 +6,7 @@ import { navigate, useApi, useLocation } from './hooks.ts';
 import { setLanguage, t } from './i18n.ts';
 import { BrowsePage, CollectionPage, HomePage, MyListPage, SearchPage, TitlePage } from './pages.tsx';
 import { setAutoplayPreviews } from './preview.tsx';
+import { Rail } from './rail.tsx';
 import { ProfileMenu, ProfilesPage, SignInPage } from './profiles.tsx';
 import { SettingsPage } from './settings.tsx';
 import './styles.css';
@@ -142,12 +143,19 @@ function App() {
     );
   }
 
+  const tv = onTelevision();
   return (
     // Switching profiles or language starts every page afresh.
     <Fragment key={`${user.id}-${interfaceLanguage}`}>
-      <Nav url={url}>
-        <ProfileMenu user={user} profiles={profiles} onChange={reload} />
-      </Nav>
+      {tv ? (
+        <Rail path={url.pathname} user={user} onChange={reload} />
+      ) : (
+        <Nav url={url}>
+          <ProfileMenu user={user} profiles={profiles} onChange={reload} />
+        </Nav>
+      )}
+      {/* Beside the menu on a television. */}
+      <div className={tv ? 'with-rail' : undefined}>
       {!section ? (
         <HomePage user={user} />
       ) : section === 'movies' || section === 'shows' ? (
@@ -171,6 +179,7 @@ function App() {
         </Notice>
       )}
       {data.tmdb && <Credits />}
+      </div>
     </Fragment>
   );
 }

@@ -462,6 +462,163 @@ class Dock extends StatelessWidget {
   }
 }
 
+/// The menu on a television: a narrow column of icons down the left edge, which
+/// opens over the page while the remote is on it.
+class Rail extends StatefulWidget {
+  const Rail({
+    super.key,
+    required this.entries,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  /// Each entry with the number of the page it opens, in the order shown.
+  final List<(int, DockEntry)> entries;
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  /// The room the closed menu takes.
+  static const closed = 72.0;
+
+  @override
+  State<Rail> createState() => _RailState();
+}
+
+class _RailState extends State<Rail> {
+  late final _nodes = [for (final _ in widget.entries) FocusNode()];
+  bool _open = false;
+
+  void _focusChanged(bool inside) {
+    if (inside == _open) return;
+    setState(() => _open = inside);
+    if (!inside) return;
+    // Coming from the page, the remote lands on the page being shown.
+    final at = widget.entries.indexWhere((e) => e.$1 == widget.selected);
+    if (at >= 0)
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _nodes[at].requestFocus(),
+      );
+  }
+
+  /// Up and down stay inside the menu; it is left to the right.
+  KeyEventResult _key(FocusNode _, KeyEvent event) {
+    final down = event.logicalKey == LogicalKeyboardKey.arrowDown;
+    final up = event.logicalKey == LogicalKeyboardKey.arrowUp;
+    if (!down && !up) {
+      return event.logicalKey == LogicalKeyboardKey.arrowLeft
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
+    }
+    if (event is KeyUpEvent) return KeyEventResult.handled;
+    final next = _nodes.indexWhere((node) => node.hasFocus) + (down ? 1 : -1);
+    if (next >= 0 && next < _nodes.length) _nodes[next].requestFocus();
+    return KeyEventResult.handled;
+  }
+
+  void _choose(int index, FocusNode node) {
+    widget.onSelect(index);
+    // Hand the remote to the page once it is there.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => node.focusInDirection(TraversalDirection.right),
+    );
+  }
+
+  @override
+  void dispose() {
+    for (final node in _nodes) {
+      node.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onFocusChange: _focusChanged,
+    onKeyEvent: _key,
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      width: _open ? 330 : Rail.closed,
+      padding: const EdgeInsets.only(left: 12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [
+            ink,
+            ink.withValues(alpha: _open ? 0.9 : 0.6),
+            ink.withValues(alpha: 0),
+          ],
+          stops: [0, _open ? 0.7 : 0.5, 1],
+        ),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (i, (index, entry)) in widget.entries.indexed)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Pressable(
+                key: ValueKey('tab-$index'),
+                focusNode: _nodes[i],
+                label: entry.label,
+                onTap: () => _choose(index, _nodes[i]),
+                builder: (context, lit) {
+                  final color = lit
+                      ? onAmber
+                      : (index == widget.selected ? amber : dim);
+                  return Container(
+                    width: _open ? 200 : 48,
+                    height: 46,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    clipBehavior: Clip.hardEdge,
+                    decoration: BoxDecoration(
+                      color: lit
+                          ? cream
+                          : (index == widget.selected
+                                ? amber.withValues(alpha: 0.16)
+                                : Colors.transparent),
+                      borderRadius: BorderRadius.circular(corner),
+                    ),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 24,
+                          child: Center(
+                            child:
+                                entry.picture ??
+                                CIcon(entry.glyph!, size: 23, color: color),
+                          ),
+                        ),
+                        if (_open)
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(left: 14),
+                              child: Text(
+                                entry.label,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.fade,
+                                style: body(
+                                  15,
+                                  weight: 600,
+                                  color: lit ? onAmber : cream,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
 /// Choices that sit side by side, the chosen one underlined.
 class Tabs extends StatelessWidget {
   const Tabs({

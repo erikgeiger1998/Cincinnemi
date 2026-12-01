@@ -11,6 +11,7 @@ import '../api.dart';
 import '../i18n.dart';
 import '../icons.dart';
 import '../models.dart';
+import '../scrub.dart';
 import '../screen.dart';
 import '../session.dart';
 import '../theme.dart';
@@ -71,6 +72,51 @@ class _PlayerScreenState extends State<PlayerScreen>
   final _playButton = FocusNode(debugLabel: 'play');
   Timer? _next;
 
+  /// The button last used, so the controls come back with the same one selected.
+  final _buttons = <String, FocusNode>{};
+  String _last = 'play';
+
+  /// Where a held arrow has wound to, before the film jumps there.
+  ({double to, int steps, DateTime at})? _winding;
+
+  FocusNode _node(String name) => name == 'play'
+      ? _playButton
+      : _buttons.putIfAbsent(name, () => FocusNode(debugLabel: name));
+
+  /// Selects the button used last, once the controls are on screen.
+  void _reach() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!mounted) return;
+    final last = _node(_last);
+    (last.context != null ? last : _playButton).requestFocus();
+  });
+
+  /// Winds through the film while an arrow is held, further the longer it is held.
+  void _wind(int direction) {
+    final now = DateTime.now();
+    final held = _winding;
+    // Held keys repeat faster than anyone can follow.
+    if (held != null &&
+        now.difference(held.at) < const Duration(milliseconds: 180))
+      return;
+    final end = max(0.0, (_playback?.duration ?? 0) - 1);
+    final steps = held?.steps ?? 0;
+    final to = ((held?.to ?? _position()) + direction * scrubStep(steps))
+        .clamp(0.0, end)
+        .toDouble();
+    _winding = (to: to, steps: steps + 1, at: now);
+    // The timeline shows the place; the film follows once the key is let go.
+    _scrub = to;
+    _showControls();
+  }
+
+  void _land() {
+    final held = _winding;
+    if (held == null) return;
+    _winding = null;
+    _scrub = null;
+    _seek(held.to);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -100,6 +146,9 @@ class _PlayerScreenState extends State<PlayerScreen>
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _stage.dispose();
     _playButton.dispose();
+    for (final node in _buttons.values) {
+      node.dispose();
+    }
     super.dispose();
   }
 
@@ -245,13 +294,15 @@ class _PlayerScreenState extends State<PlayerScreen>
       _finished = true;
       _latest = duration;
       _report(duration);
-      if (_playback!.next != null && _playback!.autoplayNext) _startCountdown();
+      if (_playback!.following != null && _playback!.autoplayNext)
+        _startCountdown();
     }
     setState(() {});
   }
 
   void _startCountdown() {
-    _countdown = 8;
+    // Longer before a whole film than before an episode.
+    _countdown = _playback!.next != null ? 8 : 15;
     _next = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return timer.cancel();
       setState(() => _countdown = _countdown! - 1);
@@ -260,7 +311,7 @@ class _PlayerScreenState extends State<PlayerScreen>
   }
 
   void _playNext() {
-    final next = _playback?.next;
+    final next = _playback?.following;
     if (next == null) return;
     _next?.cancel();
     Navigator.of(context).pushReplacement(
@@ -315,8 +366,13 @@ class _PlayerScreenState extends State<PlayerScreen>
     _hide?.cancel();
     if (!mounted) return;
     setState(() => _controls = true);
-    _hide = Timer(const Duration(seconds: 4), () {
+    _hide = Timer(const Duration(seconds: 3), () {
       if (mounted && (_video?.value.isPlaying ?? false)) {
+        // Remembered before the buttons leave the screen.
+        if (_playButton.hasFocus) _last = 'play';
+        for (final entry in _buttons.entries) {
+          if (entry.value.hasFocus) _last = entry.key;
+        }
         _stage.requestFocus();
         setState(() => _controls = false);
       }
@@ -428,6 +484,18 @@ class _PlayerScreenState extends State<PlayerScreen>
 
   /// Remote controls and keyboards.
   KeyEventResult _key(FocusNode node, KeyEvent event) {
+    final sideways = event.logicalKey == LogicalKeyboardKey.arrowLeft
+        ? -1
+        : (event.logicalKey == LogicalKeyboardKey.arrowRight ? 1 : 0);
+    if (sideways != 0 && event is KeyUpEvent) {
+      _land();
+      return KeyEventResult.handled;
+    }
+    // Holding left or right winds, whichever button is selected.
+    if (sideways != 0 && event is KeyRepeatEvent) {
+      _wind(sideways);
+      return KeyEventResult.handled;
+    }
     if (event is! KeyDownEvent && event is! KeyRepeatEvent)
       return KeyEventResult.ignored;
     final key = event.logicalKey;
@@ -452,16 +520,15 @@ class _PlayerScreenState extends State<PlayerScreen>
         _seek(_position() + 10);
       } else if (centre && _error != null) {
         _load(position: _latest);
-      } else if (centre && _finished && _playback?.next != null) {
+      } else if (centre && _finished && _playback?.following != null) {
         _playNext();
       } else if (centre) {
         _toggle();
+        _reach();
       } else if (key == LogicalKeyboardKey.arrowUp ||
           key == LogicalKeyboardKey.arrowDown) {
         _showControls();
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _playButton.requestFocus(),
-        );
+        _reach();
       } else {
         return KeyEventResult.ignored;
       }
@@ -476,14 +543,15 @@ class _PlayerScreenState extends State<PlayerScreen>
     Glyph glyph,
     String label,
     VoidCallback onPressed, {
-    FocusNode? focusNode,
+    String? name,
     double size = 50,
   }) => FrameButton(
     glyph: glyph,
     tooltip: label,
     size: size,
     bare: true,
-    focusNode: focusNode,
+    // The play button changes its label, so it is known by one fixed name.
+    focusNode: _node(name ?? label),
     onTap: onPressed,
   );
 
@@ -498,7 +566,7 @@ class _PlayerScreenState extends State<PlayerScreen>
         .where((m) => place >= m.start && place < m.end - 1)
         .firstOrNull;
     final item = playback?.item;
-    final next = playback?.next;
+    final next = playback?.following;
     final playing = video?.value.isPlaying ?? false;
     final show = _controls || !playing || _error != null;
 
@@ -556,7 +624,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                       marker.isIntro
                           ? 'Skip intro'
                           : next != null
-                          ? 'Next episode'
+                          ? (next.isEpisode ? 'Next episode' : 'Next film')
                           : 'Skip credits',
                     ),
                     glyph: Glyph.next,
@@ -571,7 +639,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        '${tr('Next: {title}', {'title': '${next.code} · ${next.title}'})}${_countdown == null ? '' : ' · $_countdown'}',
+                        '${tr('Next: {title}', {'title': next.isEpisode ? '${next.code} · ${next.title}' : next.title})}${_countdown == null ? '' : ' · $_countdown'}',
                         textAlign: TextAlign.center,
                         style: marquee(26),
                       ),
@@ -669,34 +737,37 @@ class _PlayerScreenState extends State<PlayerScreen>
                                   style: marquee(19, spacing: 1),
                                 ),
                                 Expanded(
-                                  child: SliderTheme(
-                                    data: SliderThemeData(
-                                      trackHeight: 4,
-                                      activeTrackColor: amber,
-                                      inactiveTrackColor: cream.withValues(
-                                        alpha: 0.22,
+                                  // A remote winds by holding an arrow, so it passes the timeline by.
+                                  child: ExcludeFocus(
+                                    child: SliderTheme(
+                                      data: SliderThemeData(
+                                        trackHeight: 4,
+                                        activeTrackColor: amber,
+                                        inactiveTrackColor: cream.withValues(
+                                          alpha: 0.22,
+                                        ),
+                                        thumbColor: amber,
+                                        thumbShape: const _BarThumb(),
+                                        overlayColor: amber.withValues(
+                                          alpha: 0.2,
+                                        ),
+                                        trackShape:
+                                            const RectangularSliderTrackShape(),
                                       ),
-                                      thumbColor: amber,
-                                      thumbShape: const _BarThumb(),
-                                      overlayColor: amber.withValues(
-                                        alpha: 0.2,
+                                      child: Slider(
+                                        max: max(1.0, duration),
+                                        value: place.clamp(
+                                          0.0,
+                                          max(1.0, duration),
+                                        ),
+                                        onChanged: (value) =>
+                                            setState(() => _scrub = value),
+                                        onChangeStart: (_) => _hide?.cancel(),
+                                        onChangeEnd: (value) {
+                                          _scrub = null;
+                                          _seek(value);
+                                        },
                                       ),
-                                      trackShape:
-                                          const RectangularSliderTrackShape(),
-                                    ),
-                                    child: Slider(
-                                      max: max(1.0, duration),
-                                      value: place.clamp(
-                                        0.0,
-                                        max(1.0, duration),
-                                      ),
-                                      onChanged: (value) =>
-                                          setState(() => _scrub = value),
-                                      onChangeStart: (_) => _hide?.cancel(),
-                                      onChangeEnd: (value) {
-                                        _scrub = null;
-                                        _seek(value);
-                                      },
                                     ),
                                   ),
                                 ),
@@ -722,7 +793,7 @@ class _PlayerScreenState extends State<PlayerScreen>
                                     ready && playing ? Glyph.pause : Glyph.play,
                                     tr('Play'),
                                     _toggle,
-                                    focusNode: _playButton,
+                                    name: 'play',
                                     size: 62,
                                   ),
                                   const SizedBox(width: 10),
@@ -751,7 +822,11 @@ class _PlayerScreenState extends State<PlayerScreen>
                                   if (next != null)
                                     _button(
                                       Glyph.next,
-                                      tr('Next episode'),
+                                      tr(
+                                        next.isEpisode
+                                            ? 'Next episode'
+                                            : 'Next film',
+                                      ),
                                       _playNext,
                                     ),
                                 ],

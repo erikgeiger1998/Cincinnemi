@@ -70,6 +70,10 @@ class Item {
       poster = json['poster'] as String?,
       backdrop = json['backdrop'] as String?,
       logo = json['logo'] as String?,
+      thumb = json['thumb'] as String?,
+      collectionId = json['collectionId'] as int?,
+      count = json['count'] as int?,
+      previewId = json['previewId'] as int?,
       position = _number(json['position']),
       watched = json['watched'] == true,
       inList = json['inList'] == true,
@@ -91,6 +95,14 @@ class Item {
   final String? poster;
   final String? backdrop;
   final String? logo;
+
+  /// The wide picture, small enough for a row.
+  final String? thumb;
+  final int? collectionId;
+
+  /// For a collection: how many films, and which one its preview shows.
+  final int? count;
+  final int? previewId;
   final double position;
   final bool watched;
   final bool inList;
@@ -103,6 +115,7 @@ class Item {
 
   bool get isEpisode => kind == 'episode';
   bool get isShow => kind == 'show';
+  bool get isCollection => kind == 'collection';
   String get code => 'S$season E$episode';
   double get progress => duration > 0 ? (position / duration).clamp(0, 1) : 0;
 
@@ -112,6 +125,7 @@ class Item {
 }
 
 class HomeRow {
+  HomeRow.of(this.key, this.title, this.items) : values = const {};
   HomeRow(Json json)
     : key = json['key'] as String? ?? '',
       title = json['title'] as String,
@@ -177,7 +191,10 @@ class Playback {
       markers = [
         for (final m in json['markers'] as List? ?? []) Marker(m as Json),
       ],
-      next = json['next'] == null ? null : Item(json['next'] as Json);
+      next = json['next'] == null ? null : Item(json['next'] as Json),
+      nextFilm = json['nextFilm'] == null
+          ? null
+          : Item(json['nextFilm'] as Json);
 
   final bool direct;
   final String url;
@@ -194,4 +211,44 @@ class Playback {
   final bool autoplayNext;
   final List<Marker> markers;
   final Item? next;
+
+  /// The following film of a collection.
+  final Item? nextFilm;
+
+  /// What plays after this: an episode, or a film.
+  Item? get following => next ?? nextFilm;
+}
+
+/// Films that belong together, such as a trilogy, in the order they came out.
+class Collection {
+  Collection(Json json)
+    : id = json['id'] as int,
+      title = json['title'] as String,
+      overview = json['overview'] as String?,
+      poster = json['poster'] as String?,
+      backdrop = json['backdrop'] as String?,
+      upNext = Item(json['upNext'] as Json),
+      films = Item.list(json['films']),
+      _json = json;
+  final int id;
+  final String title;
+  final String? overview;
+  final String? poster;
+  final String? backdrop;
+  final Item upNext;
+  final List<Item> films;
+  final Json _json;
+
+  /// The collection as one entry among titles: a folder of films.
+  Item get asItem => Item({
+    ..._json,
+    'kind': 'collection',
+    'duration': null,
+    'position': 0,
+    'previewId': upNext.id,
+  });
+
+  static List<Collection> list(Object? json) => [
+    for (final item in json as List? ?? []) Collection(item as Json),
+  ];
 }

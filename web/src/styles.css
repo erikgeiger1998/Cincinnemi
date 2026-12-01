@@ -412,24 +412,48 @@ input[type='range']::-moz-range-thumb { width: 15px; height: 15px; border: 0; bo
 }
 
 /* ---- Televisions: seen from across the room and driven by a remote control ---- */
-html.tv { font-size: clamp(18px, 1.5vw, 40px); --gutter: 3.75vw; }
+html.tv { font-size: clamp(18px, 1.5vw, 40px); }
 .tv :focus { outline: 4px solid var(--text); outline-offset: 3px; }
 .tv .tile:focus { outline: 0; }
 .tv .arrow { display: none; }
 .tv .remove { opacity: 1; }
 .tv .player button:focus { background: rgb(255 255 255 / 0.25); }
 
-/* A taller top bar with everything in it large enough to read from the sofa. */
-.tv .nav { gap: 2.2vw; padding-block: 1.5vw; }
-.tv .nav.solid { background: var(--bg); backdrop-filter: none; }
-.tv .logo { font-size: 1.6rem; }
-.tv .nav .links { gap: 2vw; font-size: 1.1rem; }
-.tv .search { padding: 0.45em 0.9em; }
-.tv .search input { width: 16vw; }
-.tv .surprise { width: 3.4vw; height: 3.4vw; font-size: 1.2rem; }
-.tv .profile-menu > button { width: 3.6vw; }
-.tv .page { padding-top: 8vw; }
+/*
+ * The menu down the left edge: icons only, opening over the page while it has the focus.
+ * Sizes follow the width of the screen.
+ */
+.rail {
+  position: fixed; inset: 0 auto 0 0; z-index: 30; display: flex; flex-direction: column; justify-content: center;
+  width: 5em; padding: 0 0.9em; gap: 0.35em; font-size: 1.25vw;
+  background: linear-gradient(to right, rgb(7 8 12 / 0.9), rgb(7 8 12 / 0));
+}
+.rail:focus-within, .rail:hover { width: 27em; background: linear-gradient(to right, #07080c 52%, rgb(7 8 12 / 0.88) 70%, rgb(7 8 12 / 0)); }
+.rail-logo { position: absolute; top: 1.6em; left: 1.5em; margin: 0; font-size: 1.1em; font-weight: 800; letter-spacing: -0.03em; }
+.rail-logo b { color: var(--accent); }
+.rail-logo span { display: none; }
+.rail:focus-within .rail-logo span, .rail:hover .rail-logo span { display: inline; }
+.rail-logo b span { color: var(--accent); }
+.rail-item {
+  display: flex; flex: none; align-items: center; width: 3.2em; height: 2.9em; padding: 0 0.95em; overflow: hidden;
+  border-radius: 0.6em; color: var(--muted); font-weight: 600; white-space: nowrap; text-align: left;
+}
+.rail-item .icon { width: 1.3em; height: 1.3em; }
+.rail-item .avatar { width: 1.35em; flex: none; }
+.rail-item > span { margin-left: 0.9em; opacity: 0; transition: opacity 0.15s; }
+.rail:focus-within .rail-item, .rail:hover .rail-item { width: 12em; }
+.rail:focus-within .rail-item > span, .rail:hover .rail-item > span { opacity: 1; }
+.rail-item[aria-current='page'] { color: var(--text); background: rgb(255 181 61 / 0.18); }
+.rail-item[aria-current='page'] .icon { color: var(--accent); }
+.tv .rail-item:focus, .rail-item:hover { outline: 0; background: var(--text); color: var(--bg); }
+.tv .rail-item:focus .icon, .rail-item:hover .icon { color: var(--bg); }
+.with-rail { margin-left: 6.25vw; }
+.tv { --gutter: 2.2vw; }
+.tv .page { padding-top: 3vw; }
 .tv .page.episodes { padding-top: 0; }
+.tv .tv-search { width: min(100%, 36em); margin-bottom: 1.4em; padding: 0.6em 0.9em; font-size: 1.1rem; background: var(--raised); border: 1px solid var(--line); border-radius: 0.6em; }
+.tv .tv-leave { margin-bottom: 1em; }
+.tv .logo { font-size: 1.6rem; }
 
 .tv .track { --card: 13.6vw; gap: 1vw; padding-block: 1.1vw 1.4vw; }
 .tv .track.wides { --card: 23vw; }
@@ -440,8 +464,8 @@ html.tv { font-size: clamp(18px, 1.5vw, 40px); --gutter: 3.75vw; }
 .tv .tile strong { font-size: 0.92rem; }
 .tv .tile small, .tv small { font-size: 0.8rem; }
 .tv .hero h1 { font-size: 3.2rem; }
-/* Room for four buttons in the longer languages, below the taller top bar. */
-.tv .hero-text { max-width: 64vw; padding: 9vw var(--gutter) 3vw; }
+/* Room for four buttons in the longer languages. */
+.tv .hero-text { max-width: 64vw; padding: 5vw var(--gutter) 3vw; }
 .tv .overview { max-width: 54ch; }
 .tv .eyebrow { font-size: 0.8rem; }
 .tv .overview { color: var(--text); }

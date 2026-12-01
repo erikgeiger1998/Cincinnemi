@@ -1,11 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 Added
 - Films that belong to a collection are gathered into one folder, listed in release
   order, and the next one follows like the next episode
 - Holding left or right in the player winds through the film
+- The phone, tablet and Google TV apps show collections, with larger text on a television
+- On televisions, web and Google TV, a menu down the left edge that opens when selected
 
 Changed
 - On a television the player has no volume or full screen buttons

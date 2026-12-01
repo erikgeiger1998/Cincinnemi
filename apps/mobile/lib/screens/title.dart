@@ -317,6 +317,14 @@ class _TitleScreenState extends State<TitleScreen> {
                       ),
                     ),
                 ],
+                if (item.collectionId != null)
+                  _SameCollection(
+                    api: api,
+                    id: item.collectionId!,
+                    onOpen: (film) => _push(
+                      TitleScreen(session: widget.session, itemId: film.id),
+                    ),
+                  ),
                 if (details.similar.isNotEmpty)
                   PosterRow(
                     api: api,
@@ -353,5 +361,33 @@ class _TitleScreenState extends State<TitleScreen> {
         ),
       ],
     ),
+  );
+}
+
+/// On a film's own page: the other films of its collection.
+class _SameCollection extends StatelessWidget {
+  const _SameCollection({
+    required this.api,
+    required this.id,
+    required this.onOpen,
+  });
+  final Api api;
+  final int id;
+  final void Function(Item) onOpen;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Object?>(
+    future: api.get('/api/collections/$id'),
+    builder: (_, answer) {
+      // Nothing is shown for a collection with a single film here.
+      if (answer.data == null) return const SizedBox.shrink();
+      final collection = Collection(answer.data! as Json);
+      return PosterRow(
+        api: api,
+        title: collection.title,
+        items: collection.films,
+        onOpen: onOpen,
+      );
+    },
   );
 }

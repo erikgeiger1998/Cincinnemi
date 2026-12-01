@@ -247,6 +247,7 @@ class PosterTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = item.isEpisode ? (item.showTitle ?? item.title) : item.title;
     final facts = [
+      if (item.count != null) tr('{n} films', {'n': item.count!}),
       if (item.rating != null) '★ ${item.rating!.toStringAsFixed(1)}',
       if (item.year != null) '${item.year}',
       if (!item.isShow && item.duration > 0) lengthText(item.duration),
@@ -257,7 +258,9 @@ class PosterTile extends StatelessWidget {
         : (chosen ? facts : '${item.year ?? ''}');
     return Framed(
       onTap: onTap,
-      onLongPress: () => showPreviewSheet(context, api, item, onOpen: onTap),
+      onLongPress: item.isCollection
+          ? null
+          : () => showPreviewSheet(context, api, item, onOpen: onTap),
       onHighlight: onHighlight,
       label: name,
       child: Column(
@@ -272,16 +275,39 @@ class PosterTile extends StatelessWidget {
                   Artwork(
                     api: api,
                     path: wide || chosen
-                        ? (item.backdrop ?? item.poster)
-                        : (item.poster ?? item.backdrop),
+                        ? (item.thumb ?? item.backdrop ?? item.poster)
+                        : (item.poster ?? item.thumb ?? item.backdrop),
                     title: name,
                   ),
                   if (chosen) ...[
                     PreviewCover(
-                      child: PreviewVideo(api: api, itemId: item.id),
+                      child: PreviewVideo(
+                        api: api,
+                        itemId: item.previewId ?? item.id,
+                      ),
                     ),
                     Shaded(api: api, item: item, name: name),
                   ],
+                  if (item.isCollection)
+                    Positioned(
+                      top: 6,
+                      left: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: ink.withValues(alpha: 0.85),
+                          borderRadius: BorderRadius.circular(3),
+                          border: Border.all(color: amber),
+                        ),
+                        child: Text(
+                          tr('{n} films', {'n': item.count ?? 0}).toUpperCase(),
+                          style: marquee(13, spacing: 1),
+                        ),
+                      ),
+                    ),
                   if (item.isNew &&
                       !item.watched &&
                       item.progress == 0 &&
@@ -607,7 +633,7 @@ class _PosterRowState extends State<PosterRow> {
         SectionTitle(widget.title),
         SizedBox(
           // Room above and below, so the chosen poster can grow without being cut.
-          height: picture + 72,
+          height: picture + 16 + MediaQuery.textScalerOf(context).scale(56),
           child: ListView.separated(
             controller: _scroll,
             scrollDirection: Axis.horizontal,
@@ -687,9 +713,12 @@ class PosterGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GridView.builder(
     padding: const EdgeInsets.fromLTRB(16, 8, 16, 110),
-    gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
       maxCrossAxisExtent: 170,
-      childAspectRatio: 0.54,
+      // A little taller where text is shown larger, as on a TV.
+      childAspectRatio: MediaQuery.textScalerOf(context).scale(1) > 1
+          ? 0.5
+          : 0.54,
       crossAxisSpacing: 6,
       mainAxisSpacing: 12,
     ),
