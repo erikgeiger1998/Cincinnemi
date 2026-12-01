@@ -1,6 +1,6 @@
-<img src="docs/brand/logo.svg" alt="" width="96" />
+<p align="center"><img src="docs/brand/logo.svg" alt="Cincinnemi logo" width="168" /></p>
 
-# Cincinnemi
+<h1 align="center">Cincinnemi</h1>
 
 A self-hosted media server for your own movies and TV shows. It runs on your hardware,
 reads your video folders and gives everyone in your home a modern streaming interface in
