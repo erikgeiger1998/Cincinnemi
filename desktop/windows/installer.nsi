@@ -42,12 +42,12 @@ VIAddVersionKey "LegalCopyright" "Free software under the GNU General Public Lic
 !include "FileFunc.nsh"
 !insertmacro GetSize
 
-!define MUI_ICON "assets/icon.ico"
-!define MUI_UNICON "assets/icon.ico"
-!define MUI_WELCOMEFINISHPAGE_BITMAP "assets/welcome.bmp"
-!define MUI_UNWELCOMEFINISHPAGE_BITMAP "assets/welcome.bmp"
+!define MUI_ICON "assets\icon.ico"
+!define MUI_UNICON "assets\icon.ico"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "assets\welcome.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "assets\welcome.bmp"
 !define MUI_HEADERIMAGE
-!define MUI_HEADERIMAGE_BITMAP "assets/header.bmp"
+!define MUI_HEADERIMAGE_BITMAP "assets\header.bmp"
 !define MUI_HEADERIMAGE_RIGHT
 !define MUI_ABORTWARNING
 
@@ -55,7 +55,7 @@ VIAddVersionKey "LegalCopyright" "Free software under the GNU General Public Lic
 !define MUI_WELCOMEPAGE_TEXT "This installs ${NAME}, a media server for your own movies and shows, on this computer.$\r$\n$\r$\nIt needs no administrator rights. Your library, accounts and watch history are kept apart from the program, so updating never touches them.$\r$\n$\r$\nClick Next to continue."
 
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_LICENSE "${STAGE}/LICENSE"
+!insertmacro MUI_PAGE_LICENSE "${STAGE}\LICENSE"
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN
@@ -91,18 +91,18 @@ Section "Cincinnemi" SecProgram
   SectionIn RO
   !insertmacro StopRunning
   SetOutPath "$INSTDIR"
-  File "${STAGE}/Cincinnemi.exe"
-  File "${STAGE}/LICENSE"
-  File "${STAGE}/THIRD-PARTY.txt"
-  File "assets/icon.ico"
+  File "${STAGE}\Cincinnemi.exe"
+  File "${STAGE}\LICENSE"
+  File "${STAGE}\THIRD-PARTY.txt"
+  File "assets\icon.ico"
   SetOutPath "$INSTDIR\runtime"
-  File /r "${STAGE}/runtime\*.*"
+  File /r "${STAGE}\runtime\*.*"
   SetOutPath "$INSTDIR\ffmpeg"
-  File /r "${STAGE}/ffmpeg\*.*"
+  File /r "${STAGE}\ffmpeg\*.*"
   ; The program's own files are replaced as a whole on every update.
   RMDir /r "$INSTDIR\app"
   SetOutPath "$INSTDIR\app"
-  File /r "${STAGE}/app\*.*"
+  File /r "${STAGE}\app\*.*"
 
   WriteRegStr HKCU "Software\Cincinnemi" "InstallDir" "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
