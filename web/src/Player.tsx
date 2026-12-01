@@ -1,6 +1,6 @@
 import Hls from 'hls.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type Playback, type SubtitleChoice } from './api.ts';
+import { api, type Playback, type SubtitleChoice, type TimelinePictures } from './api.ts';
 import { Icon, Spinner } from './components.tsx';
 import { clock, episodeCode, scrubStep } from './format.ts';
 import { goBack, navigate, store, trackSave } from './hooks.ts';
@@ -60,7 +60,14 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
   const [waiting, setWaiting] = useState(true);
   const [error, setError] = useState('');
   const [controls, setControls] = useState(true);
-  const [menu, setMenu] = useState<'audio' | 'subtitles' | 'speed' | null>(null);
+  const [menu, setMenu] = useState<'audio' | 'subtitles' | 'speed' | 'quality' | null>(null);
+  /** Seconds the subtitles are shown later (or earlier, when negative) than the file says. */
+  const [delay, setDelay] = useState(0);
+  /** The quality chosen on this device; Auto plays the original whenever it can. */
+  const quality = useRef(store.get('quality') ?? 'auto');
+  const [pictures, setPictures] = useState<TimelinePictures | null>(null);
+  /** The place the mouse points at on the timeline. */
+  const [hover, setHover] = useState<number | null>(null);
   /** The list of languages to download subtitles in, inside the subtitle menu. */
   const [choosing, setChoosing] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -119,6 +126,7 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
               ...request,
               audio: request.audio ?? stream.current?.audioIndex,
               compatible: compatible.current || undefined,
+              quality: quality.current === 'auto' ? undefined : quality.current,
               replaces: stream.current?.sessionId ?? undefined,
               caps: capabilities(),
             },
@@ -426,6 +434,32 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
     picked.current = false;
     setSubtitle(stream.current?.preferredSubtitle ?? null);
     setNote('');
+    setDelay(0);
+    setPictures(null);
+  }, [itemId]);
+
+  // Small pictures for the timeline are made the first time a film is played; ask until they are.
+  useEffect(() => {
+    if (!itemId) return;
+    let live = true;
+    let tries = 0;
+    let timer: number | undefined;
+    const ask = async () => {
+      try {
+        const found = await api<TimelinePictures | { pending: true }>(`/items/${itemId}/thumbnails`);
+        if (!live) return;
+        if ('pending' in found) {
+          if (++tries < 40) timer = window.setTimeout(ask, 15_000);
+        } else setPictures(found);
+      } catch {
+        // The timeline works without pictures.
+      }
+    };
+    void ask();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
   }, [itemId]);
 
   useEffect(() => {
@@ -505,7 +539,7 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
 
   const subtitleUrl =
     playback && subtitle !== null
-      ? `/api/subtitles/${playback.item.id}/${subtitle}?offset=${playback.start.toFixed(3)}`
+      ? `/api/subtitles/${playback.item.id}/${subtitle}?offset=${(playback.start - delay).toFixed(3)}`
       : null;
 
   // The page draws the words itself, so that they are large and sit where they read well.
@@ -697,21 +731,38 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
       <div className="player-bottom">
         <div className="timeline">
           <span>{clock(shown)}</span>
-          <input
-            type="range"
-            aria-label={t('Seek')}
-            aria-valuetext={clock(shown)}
-            min={0}
-            max={Math.max(1, Math.floor(duration))}
-            step={1}
-            value={Math.floor(shown)}
-            style={{ '--filled': `${duration ? (shown / duration) * 100 : 0}%` } as React.CSSProperties}
-            onChange={(e) => setScrub(Number(e.target.value))}
-            onPointerUp={commit}
-            onPointerCancel={commit}
-            onKeyUp={commit}
-            onBlur={commit}
-          />
+          <div className="seek">
+            {pictures && duration > 0 && (scrub !== null || hover !== null) && (
+              <TimelinePreview
+                pictures={pictures}
+                itemId={playback!.item.id}
+                time={scrub ?? hover ?? 0}
+                duration={duration}
+                scale={tv ? 1.6 : 1}
+              />
+            )}
+            <input
+              type="range"
+              aria-label={t('Seek')}
+              aria-valuetext={clock(shown)}
+              min={0}
+              max={Math.max(1, Math.floor(duration))}
+              step={1}
+              value={Math.floor(shown)}
+              style={{ '--filled': `${duration ? (shown / duration) * 100 : 0}%` } as React.CSSProperties}
+              onChange={(e) => setScrub(Number(e.target.value))}
+              onPointerMove={(e) => {
+                if (e.pointerType === 'touch') return;
+                const box = e.currentTarget.getBoundingClientRect();
+                setHover(Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)) * duration);
+              }}
+              onPointerLeave={() => setHover(null)}
+              onPointerUp={commit}
+              onPointerCancel={commit}
+              onKeyUp={commit}
+              onBlur={commit}
+            />
+          </div>
           <span>{clock(duration)}</span>
         </div>
 
@@ -767,6 +818,16 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
               <Icon name="captions" />
             </button>
           )}
+          {playback && playback.qualities.length > 1 && (
+            <button
+              aria-label={t('Quality')}
+              aria-expanded={menu === 'quality'}
+              className={playback.quality !== 'auto' ? 'active' : ''}
+              onClick={() => setMenu(menu === 'quality' ? null : 'quality')}
+            >
+              <Icon name="settings" />
+            </button>
+          )}
           <button
             aria-label={t('Playback speed')}
             aria-expanded={menu === 'speed'}
@@ -798,11 +859,29 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
             <h2>
               {menu === 'speed'
                 ? t('Playback speed')
-                : menu === 'audio'
-                  ? t('Audio')
-                  : t(choosing ? 'Download subtitles' : 'Subtitles')}
+                : menu === 'quality'
+                  ? t('Quality')
+                  : menu === 'audio'
+                    ? t('Audio')
+                    : t(choosing ? 'Download subtitles' : 'Subtitles')}
             </h2>
-            {menu === 'speed' ? (
+            {menu === 'quality' ? (
+              playback.qualities.map((choice) => (
+                <button
+                  key={choice}
+                  aria-pressed={choice === playback.quality}
+                  onClick={() => {
+                    quality.current = choice;
+                    store.set('quality', choice);
+                    setMenu(null);
+                    load({ position: position() });
+                  }}
+                >
+                  {choice === 'auto' ? t('Auto') : `${choice}p`}
+                  {choice === 'auto' && <small>{t('The original quality, whenever the device can play it')}</small>}
+                </button>
+              ))
+            ) : menu === 'speed' ? (
               [0.75, 1, 1.25, 1.5, 2].map((rate) => (
                 <button
                   key={rate}
@@ -883,6 +962,23 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
                     {track.name}
                   </button>
                 ))}
+                {subtitle !== null && (
+                  <div className="delay">
+                    <span>{t('Delay')}</span>
+                    <button aria-label={t('Show subtitles earlier')} onClick={() => setDelay(Math.max(-60, delay - 0.5))}>
+                      −
+                    </button>
+                    <output>{`${delay > 0 ? '+' : ''}${delay.toFixed(1)} s`}</output>
+                    <button aria-label={t('Show subtitles later')} onClick={() => setDelay(Math.min(60, delay + 0.5))}>
+                      +
+                    </button>
+                    {delay !== 0 && (
+                      <button aria-label={t('Reset')} onClick={() => setDelay(0)}>
+                        ↺
+                      </button>
+                    )}
+                  </div>
+                )}
                 {playback.subtitleDownloads && (
                   <div className="more">
                     <button onClick={() => setChoosing(true)}>{t('More…')}</button>
@@ -894,6 +990,41 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+/** The small picture of the film at a place on the timeline, cut out of its sheet. */
+function TimelinePreview({
+  pictures, itemId, time, duration, scale,
+}: {
+  pictures: TimelinePictures;
+  itemId: number;
+  time: number;
+  duration: number;
+  scale: number;
+}) {
+  const { interval, width, height, columns, rows, count, version } = pictures;
+  const index = Math.max(0, Math.min(count - 1, Math.floor(time / interval)));
+  const perSheet = columns * rows;
+  const within = index % perSheet;
+  const [w, h] = [width * scale, height * scale];
+  return (
+    <div
+      className="timeline-preview"
+      style={{ left: `clamp(${w / 2}px, ${(time / duration) * 100}%, calc(100% - ${w / 2}px))` }}
+      aria-hidden="true"
+    >
+      <div
+        style={{
+          width: w,
+          height: h,
+          backgroundImage: `url(/api/items/${itemId}/thumbnails/${Math.floor(index / perSheet)}.jpg?v=${version})`,
+          backgroundSize: `${columns * w}px ${rows * h}px`,
+          backgroundPosition: `-${(within % columns) * w}px -${Math.floor(within / columns) * h}px`,
+        }}
+      />
+      <span>{clock(time)}</span>
     </div>
   );
 }

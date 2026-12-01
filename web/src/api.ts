@@ -150,6 +150,18 @@ export interface SubtitleChoice {
   forced: boolean;
 }
 
+/** Small pictures of a film along its timeline, on sheets of columns by rows. */
+export interface TimelinePictures {
+  interval: number;
+  width: number;
+  height: number;
+  columns: number;
+  rows: number;
+  count: number;
+  sheets: number;
+  version: string;
+}
+
 export interface SubtitleAccount {
   available: boolean;
   account: { username: string; valid: boolean; remaining: number | null; blockedUntil: number | null } | null;
@@ -192,6 +204,9 @@ export interface Playback {
   /** Languages subtitles can be downloaded in, the viewer's own first. */
   subtitleLanguages: { code: string; name: string }[];
   subtitleStyle: SubtitleLook;
+  /** The quality of the stream, and the ones that can be chosen. */
+  quality: string;
+  qualities: string[];
   autoplayNext: boolean;
   next: Card | null;
   /** The following film of a collection. */

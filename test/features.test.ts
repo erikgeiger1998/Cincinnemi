@@ -212,6 +212,21 @@ describe('profiles, libraries, settings and many viewers', () => {
     assert.deepEqual(answers, [200, 200, 200, 200]);
   });
 
+  test('a chosen quality is always converted, and only qualities the picture has are offered', async () => {
+    const film = await movie('Plain Film');
+    const usual = await admin.json(`/api/play/${film.id}`, { quality: '480' });
+    assert.deepEqual([usual.mode, usual.quality], ['direct', 'auto'], 'a small picture is not converted to save nothing');
+    assert.deepEqual(usual.qualities, ['auto']);
+    db.prepare('UPDATE items SET height = 1080 WHERE id = ?').run(film.id);
+    const big = await admin.json(`/api/play/${film.id}`, {});
+    assert.deepEqual(big.qualities, ['auto', '1080', '720', '480']);
+    const lower = await admin.json(`/api/play/${film.id}`, { quality: '480' });
+    assert.deepEqual([lower.mode, lower.converting, lower.quality], ['hls', 'video', '480']);
+    await admin.json(`/api/sessions/${lower.sessionId}`, undefined, 'DELETE');
+    assert.equal((await admin.json(`/api/play/${film.id}`, { quality: 'best' })).quality, 'auto', 'unknown choices are ignored');
+    db.prepare('UPDATE items SET height = 180 WHERE id = ?').run(film.id);
+  });
+
   test('only video conversion is strictly limited', async () => {
     const heavy = await movie('Ancient Film');
     const light = await movie('Shared Film');

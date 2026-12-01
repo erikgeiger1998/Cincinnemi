@@ -35,6 +35,7 @@ enum Glyph {
   down,
   muted,
   like,
+  quality,
 }
 
 class CIcon extends StatelessWidget {
@@ -210,6 +211,13 @@ class _GlyphPainter extends CustomPainter {
         ], closed: true);
         shape([15.5, 9.5, 20.5, 14.5]);
         shape([20.5, 9.5, 15.5, 14.5]);
+      case Glyph.quality:
+        shape([4, 7, 20, 7]);
+        shape([4, 12, 20, 12]);
+        shape([4, 17, 20, 17]);
+        circle(9, 7, 2, fill);
+        circle(15, 12, 2, fill);
+        circle(8, 17, 2, fill);
       case Glyph.like:
         shape([3.5, 10.5, 7.5, 10.5, 7.5, 20, 3.5, 20], closed: true);
         shape([

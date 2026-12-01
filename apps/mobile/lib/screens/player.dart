@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
@@ -57,6 +58,14 @@ class _PlayerScreenState extends State<PlayerScreen>
   bool _finished = false;
   double _speed = 1;
   double? _scrub;
+
+  /// Seconds the subtitles are shown later (or earlier, when negative) than the file says.
+  double _delay = 0;
+
+  /// The quality chosen on this device; Auto plays the original whenever it can.
+  String _quality = 'auto';
+  TimelinePictures? _pictures;
+  Timer? _picturesTimer;
 
   /// The place being sought while a new stream is prepared.
   double? _pending;
@@ -128,13 +137,41 @@ class _PlayerScreenState extends State<PlayerScreen>
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     WakelockPlus.enable();
     _heartbeat = Timer.periodic(const Duration(seconds: 10), (_) => _report());
-    _load(position: widget.startAt);
+    _begin();
+  }
+
+  Future<void> _begin() async {
+    _quality = await widget.session.vault.read('quality') ?? 'auto';
+    if (!mounted) return;
+    _loadPictures(0);
+    await _load(position: widget.startAt);
+  }
+
+  /// Small pictures for the timeline are made the first time a film is played; ask until they are.
+  Future<void> _loadPictures(int tries) async {
+    try {
+      final answer =
+          await api.get('/api/items/${widget.itemId}/thumbnails') as Json;
+      if (!mounted) return;
+      if (answer['pending'] == true) {
+        if (tries < 40)
+          _picturesTimer = Timer(
+            const Duration(seconds: 15),
+            () => _loadPictures(tries + 1),
+          );
+      } else {
+        setState(() => _pictures = TimelinePictures(answer));
+      }
+    } on ApiError {
+      // The timeline works without pictures.
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _heartbeat?.cancel();
+    _picturesTimer?.cancel();
     _hide?.cancel();
     _next?.cancel();
     _report();
@@ -209,6 +246,7 @@ class _PlayerScreenState extends State<PlayerScreen>
           'audio': ?(audio ?? _playback?.audioIndex),
           'replaces': ?_playback?.sessionId,
           if (_compatible) 'compatible': true,
+          if (_quality != 'auto') 'quality': _quality,
           'caps': deviceCapabilities(apple: Platform.isIOS),
         }) as Json,
       );
@@ -389,7 +427,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     try {
       final text = await api.text(
-        '/api/subtitles/${widget.itemId}/$chosen?offset=${playback.start.toStringAsFixed(3)}',
+        '/api/subtitles/${widget.itemId}/$chosen?offset=${(playback.start - _delay).toStringAsFixed(3)}',
       );
       if (video == _video && chosen == _subtitle)
         await video.setClosedCaptionFile(Future.value(WebVTTCaptionFile(text)));
@@ -445,8 +483,39 @@ class _PlayerScreenState extends State<PlayerScreen>
     (tr('Off'), _subtitle == null, () => _chooseSubtitle(null)),
     for (final track in _subtitles)
       (track.name, track.id == _subtitle, () => _chooseSubtitle(track)),
+    if (_subtitle != null)
+      ('${tr('Delay')}: ${_delayText()}', false, _delayMenu),
     if (_playback?.subtitleDownloads ?? false)
       (tr('More…'), false, _subtitleLanguages),
+  ]);
+
+  String _delayText() =>
+      '${_delay > 0 ? '+' : ''}${_delay.toStringAsFixed(1)} s';
+
+  /// Moves the subtitles earlier or later, half a second at a time, and offers to again.
+  void _delayMenu() => _menu('${tr('Delay')}: ${_delayText()}', [
+    (tr('Show subtitles earlier'), false, () => _nudge(-0.5)),
+    (tr('Show subtitles later'), false, () => _nudge(0.5)),
+    if (_delay != 0) (tr('Reset'), false, () => _nudge(null)),
+  ]);
+
+  Future<void> _nudge(double? by) async {
+    setState(() => _delay = by == null ? 0 : (_delay + by).clamp(-60.0, 60.0));
+    await _applySubtitle();
+    if (by != null && mounted) _delayMenu();
+  }
+
+  void _qualityMenu() => _menu(tr('Quality'), [
+    for (final choice in _playback!.qualities)
+      (
+        choice == 'auto' ? tr('Auto') : '${choice}p',
+        choice == _playback!.quality,
+        () {
+          _quality = choice;
+          widget.session.vault.write('quality', choice);
+          _load(position: _position());
+        },
+      ),
   ]);
 
   /// Subtitles can be downloaded in any of these languages.
@@ -753,6 +822,26 @@ class _PlayerScreenState extends State<PlayerScreen>
                     ),
                   ),
                 ),
+              if (show && ready && _scrub != null && _pictures != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 150,
+                  child: _PicturePreview(
+                    api: api,
+                    itemId: widget.itemId,
+                    pictures: _pictures!,
+                    time: _scrub!,
+                    duration: duration,
+                    scale:
+                        isTelevision(
+                          MediaQuery.sizeOf(context),
+                          defaultTargetPlatform,
+                        )
+                        ? 1.5
+                        : 1,
+                  ),
+                ),
               if (show && playback != null)
                 Positioned(
                   left: 0,
@@ -857,6 +946,12 @@ class _PlayerScreenState extends State<PlayerScreen>
                                       tr('Audio language'),
                                       _audioMenu,
                                     ),
+                                  if (playback.qualities.length > 1)
+                                    _button(
+                                      Glyph.quality,
+                                      tr('Quality'),
+                                      _qualityMenu,
+                                    ),
                                   _button(
                                     Glyph.speed,
                                     tr('Playback speed'),
@@ -918,6 +1013,86 @@ class _BarThumb extends SliderComponentShape {
         const Radius.circular(2),
       ),
       Paint()..color = amber,
+    );
+  }
+}
+
+/// The small picture of the film at a place on the timeline, cut out of its sheet.
+class _PicturePreview extends StatelessWidget {
+  const _PicturePreview({
+    required this.api,
+    required this.itemId,
+    required this.pictures,
+    required this.time,
+    required this.duration,
+    required this.scale,
+  });
+  final Api api;
+  final int itemId;
+  final TimelinePictures pictures;
+  final double time;
+  final double duration;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = pictures;
+    final index = (time / max(1.0, p.interval)).floor().clamp(0, p.count - 1);
+    final perSheet = p.columns * p.rows;
+    final within = index % perSheet;
+    final column = within % p.columns, row = within ~/ p.columns;
+    final w = p.width * scale, h = p.height * scale;
+    final screen = MediaQuery.sizeOf(context).width;
+    // Over the timeline, between the clocks on either side of it.
+    const margin = 76.0;
+    final across = duration > 0 ? (time / duration).clamp(0.0, 1.0) : 0.0;
+    final left = (margin + across * (screen - 2 * margin) - w / 2)
+        .clamp(8.0, max(8.0, screen - w - 8))
+        .toDouble();
+    return Align(
+      alignment: Alignment.bottomLeft,
+      child: Padding(
+        padding: EdgeInsets.only(left: left),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: w + 4,
+              height: h + 4,
+              decoration: BoxDecoration(
+                color: Colors.black,
+                border: Border.all(color: cream, width: 2),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: ClipRect(
+                child: Align(
+                  alignment: Alignment(
+                    p.columns > 1 ? -1 + 2 * column / (p.columns - 1) : 0,
+                    p.rows > 1 ? -1 + 2 * row / (p.rows - 1) : 0,
+                  ),
+                  widthFactor: 1 / p.columns,
+                  heightFactor: 1 / p.rows,
+                  child: Image.network(
+                    api
+                        .url(
+                          '/api/items/$itemId/thumbnails/${index ~/ perSheet}.jpg?v=${p.version}',
+                        )
+                        .toString(),
+                    headers: api.headers,
+                    width: w * p.columns,
+                    height: h * p.rows,
+                    fit: BoxFit.fill,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, _, _) => const SizedBox(),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(clock(time), style: body(13, weight: 600)),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -17,8 +17,11 @@ import { audioTracks, Library, subtitleTracks, toCard, type ItemRow } from './li
 import { inputArgs, run, type Marker } from './media.ts';
 import { findImdbId } from './names.ts';
 import { SubtitleService } from './opensubtitles.ts';
+import { Thumbnails } from './thumbnails.ts';
 import { Previews, type PreviewSource } from './previews.ts';
-import { HLS_FILE, planPlayback, readCapabilities, Transcoder, type Playable, type Window } from './playback.ts';
+import {
+  HLS_FILE, isQuality, planPlayback, QUALITIES, readCapabilities, Transcoder, type Playable, type Quality, type Window,
+} from './playback.ts';
 import { createRouter } from './router.ts';
 import { Scanner } from './scanner.ts';
 import { applyStoredSettings } from './settings.ts';
@@ -45,6 +48,8 @@ export async function createApp(
   await downloads.prepare();
   const previews = new Previews(config, () => hardware, () => transcoder.converting);
   await previews.prepare();
+  const thumbnails = new Thumbnails(config, () => transcoder.converting);
+  await thumbnails.prepare();
   const images = new Images(config.ffmpeg, config.dataDir);
   await images.prepare();
   await mkdir(join(config.dataDir, 'subtitles'), { recursive: true });
@@ -370,13 +375,18 @@ export async function createApp(
     let plan = planPlayback(media, audioIndex, readCapabilities(body.caps));
     // The player asks for a full conversion after the browser rejects the first attempt.
     if (body.compatible === true) plan = { mode: 'hls', copyVideo: false };
+    // A lower quality is always a conversion, so that it needs less of the connection. A picture
+    // that is smaller than the choice has nothing to save, and plays as usual.
+    const quality =
+      isQuality(body.quality) && QUALITIES[body.quality].height <= (media.height ?? 4320) ? body.quality : null;
+    if (quality) plan = { mode: 'hls', copyVideo: false };
 
     const replaces = typeof body.replaces === 'string' ? body.replaces : undefined;
     const stream =
       plan.mode === 'direct'
         ? { url: `/api/stream/${item.id}`, sessionId: null, start: 0, accelerated: false }
         : await transcoder
-            .start(user.id, media, position, audioIndex, plan.copyVideo, replaces)
+            .start(user.id, media, position, audioIndex, plan.copyVideo, replaces, quality ?? '1080')
             .then(({ sessionId, start, accelerated }) => ({
               url: `/api/hls/${sessionId}/index.m3u8`, sessionId, start, accelerated,
             }));
@@ -384,6 +394,8 @@ export async function createApp(
       await transcoder.stop(replaces);
     }
 
+    // Pictures for the timeline are made behind the scenes, the first time a film is played.
+    void thumbnails.request(item).catch(() => {});
     const next = library.nextEpisode(user.id, item);
     const sequel = library.nextInCollection(user.id, item);
     const scanned = subtitleTracks(item);
@@ -406,11 +418,33 @@ export async function createApp(
         height: user.preferences.subtitleHeight,
         color: user.preferences.subtitleColor,
       },
+      quality: quality ?? 'auto',
+      // Only qualities below the picture's own size make sense.
+      qualities: [
+        'auto',
+        ...(Object.keys(QUALITIES) as Quality[])
+          .filter((q) => QUALITIES[q].height <= (media.height ?? 4320))
+          .sort((a, b) => QUALITIES[b].height - QUALITIES[a].height),
+      ],
       autoplayNext,
       next: next ? toCard(next) : null,
       // Apart from `next`, which is always an episode.
       nextFilm: sequel ? toCard(sequel) : null,
     });
+  });
+
+  // ---- Pictures for moving along the timeline ----
+
+  signedIn('GET', /^\/api\/items\/(\d+)\/thumbnails$/, async ({ res, params }, user) => {
+    const item = findVideo(user, params[0]);
+    sendJson(res, 200, (await thumbnails.info(item)) ?? { pending: true });
+  });
+
+  signedIn('GET', /^\/api\/items\/(\d+)\/thumbnails\/(\d+)\.jpg$/, async ({ req, res, params }, user) => {
+    const item = findVideo(user, params[0]);
+    const path = await thumbnails.sheet(item, Number(params[1]));
+    if (!path) throw new HttpError(404, 'No such picture.');
+    await sendFile(req, res, path, { 'Cache-Control': 'private, max-age=604800' });
   });
 
   signedIn('DELETE', /^\/api\/sessions\/([\w-]+)$/, async ({ res, params }, user) => {
@@ -659,6 +693,7 @@ export async function createApp(
       await transcoder.close();
       await downloads.close();
       await previews.close();
+      await thumbnails.close();
       server.closeAllConnections();
       await new Promise<void>((done) => server.close(() => done()));
     },

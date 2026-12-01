@@ -41,6 +41,15 @@ export function readCapabilities(value: unknown): Capabilities {
   };
 }
 
+/** The qualities a viewer may choose for a converted stream, the height they cap and what they cost. */
+export const QUALITIES = {
+  '1080': { height: 1080, crf: 22, bitrate: 8 },
+  '720': { height: 720, crf: 23, bitrate: 4 },
+  '480': { height: 480, crf: 24, bitrate: 1.5 },
+} as const;
+export type Quality = keyof typeof QUALITIES;
+export const isQuality = (value: unknown): value is Quality => typeof value === 'string' && Object.hasOwn(QUALITIES, value);
+
 export type Plan = { mode: 'direct' } | { mode: 'hls'; copyVideo: boolean };
 
 const EIGHT_BIT = new Set(['yuv420p', 'yuvj420p']);
@@ -83,11 +92,12 @@ export function hlsArgs(options: {
   output: string;
   encoder?: Encoder;
   device?: string;
+  quality?: Quality;
 }): string[] {
-  const { item, start, audioIndex, copyVideo, output, encoder = 'software', device = '' } = options;
+  const { item, start, audioIndex, copyVideo, output, encoder = 'software', device = '', quality = '1080' } = options;
   const video = copyVideo
     ? ['-c:v', 'copy', ...(item.videoCodec === 'hevc' ? ['-tag:v', 'hvc1'] : [])]
-    : [...videoArgs(encoder, { height: 1080, crf: 22, bitrate: 8 }),
+    : [...videoArgs(encoder, QUALITIES[quality]),
         '-force_key_frames', 'expr:gte(t,n_forced*4)'];
   // HEVC has to travel in fragmented MP4; H.264 uses the widely supported TS segments.
   const fragmented = copyVideo && item.videoCodec === 'hevc';
@@ -238,6 +248,7 @@ export class Transcoder {
     audioIndex: number,
     copyVideo: boolean,
     replaces?: string,
+    quality: Quality = '1080',
   ): Promise<{ sessionId: string; start: number; accelerated: boolean }> {
     // Seeking or switching audio replaces this player's previous conversion.
     if (replaces && this.touch(replaces, userId)) await this.stop(replaces);
@@ -269,7 +280,7 @@ export class Transcoder {
         const dir = join(this.#root, id);
         await mkdir(dir);
         const args = hlsArgs({
-          item, start: position, audioIndex, copyVideo, output: dir, encoder, device: this.#config.vaapiDevice,
+          item, start: position, audioIndex, copyVideo, output: dir, encoder, device: this.#config.vaapiDevice, quality,
         });
         const child = spawn(this.#config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'] });
         behindServer(child);

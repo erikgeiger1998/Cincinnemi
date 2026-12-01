@@ -3,6 +3,12 @@
 ## Unreleased
 
 Added
+- The player can show subtitles earlier or later, in half-second steps
+- The player has a Quality menu (1080p, 720p, 480p) for slower connections, remembered on
+  each device. Lower qualities are converted, so they count toward the converted-videos limit
+- Moving along the timeline shows a small picture of the film at that place, with the mouse, a
+  finger or a held arrow on a remote. They are made behind the scenes the first time a film is
+  played, and kept up to 1 GB
 - Subtitle size, height and color can be chosen under Settings, in your profile, with a
   preview, and apply on every device
 - The OpenSubtitles API key is entered in Settings, under Server, beside the TMDB key

@@ -44,6 +44,9 @@ Current version: 0.5.0. The project is young, so please report problems you find
 - Resumes where each person stopped, on any device
 - Next episode autoplay, and skip buttons for intros and credits marked in chapters
 - Audio track and subtitle choice, playback speed, picture in picture
+- Subtitle delay in half-second steps, for files that are slightly out of sync
+- Video quality choice (1080p, 720p, 480p) for slower connections, remembered on each device
+- Small pictures of the film as you move along the timeline, made in the background the first time a film is played
 - Hold the left or right arrow to wind through a film
 - Several people can watch at the same time, including the same title
 - Converts video on Intel or AMD graphics cards, with the processor as a fallback

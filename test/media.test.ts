@@ -61,6 +61,8 @@ test('conversion arguments for the processor and the graphics card', () => {
   assert.ok(card.includes('vaapi=va:/dev/dri/renderD128'));
   const copied = hlsArgs({ item, start: 0, audioIndex: 0, copyVideo: true, output: '/o', encoder: 'vaapi' });
   assert.ok(!copied.includes('-hwaccel'), 'copied video needs no graphics card');
+  const low = hlsArgs({ item, start: 0, audioIndex: 0, copyVideo: false, output: '/o', quality: '480' });
+  assert.ok(low.includes('1.5M') && low.join(' ').includes('min(480,'), 'a lower quality is smaller and cheaper');
   const source = { id: 1, path: '/m/a.mkv', duration: 10, hdr: false, audioIndex: 1 };
   assert.ok(copyArgs(source, 'software', '', '/o.mp4').includes('0:a:1?'));
 });

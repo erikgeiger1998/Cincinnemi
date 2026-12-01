@@ -58,6 +58,25 @@ class SubtitleLook {
   );
 }
 
+/// Small pictures of a film along its timeline, on sheets of columns by rows.
+class TimelinePictures {
+  TimelinePictures(Json json)
+    : interval = _number(json['interval']),
+      width = _number(json['width']),
+      height = _number(json['height']),
+      columns = (json['columns'] as int?) ?? 10,
+      rows = (json['rows'] as int?) ?? 10,
+      count = (json['count'] as int?) ?? 1,
+      version = json['version'] as String? ?? '';
+  final double interval;
+  final double width;
+  final double height;
+  final int columns;
+  final int rows;
+  final int count;
+  final String version;
+}
+
 class User {
   User(Json json)
     : id = json['id'] as int,
@@ -234,6 +253,10 @@ class Playback {
       subtitleLook = json['subtitleStyle'] == null
           ? const SubtitleLook()
           : SubtitleLook.fromJson(json['subtitleStyle'] as Json),
+      quality = json['quality'] as String? ?? 'auto',
+      qualities = [
+        for (final q in json['qualities'] as List? ?? []) q as String,
+      ],
       subtitleDownloads = json['subtitleDownloads'] == true,
       subtitleLanguages = [
         for (final l in json['subtitleLanguages'] as List? ?? [])
@@ -261,6 +284,10 @@ class Playback {
   final int? preferredSubtitle;
   final bool fetchSubtitles;
   final SubtitleLook subtitleLook;
+
+  /// The quality of this stream, and the ones that can be chosen.
+  final String quality;
+  final List<String> qualities;
 
   /// Whether this server can download subtitles, and the languages to choose from.
   final bool subtitleDownloads;
