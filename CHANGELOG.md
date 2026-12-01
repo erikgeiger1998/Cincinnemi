@@ -3,6 +3,9 @@
 ## Unreleased
 
 Added
+- A Docker image for Intel and ARM, with a compose file, published to GitHub's registry
+  with each release
+- Screenshots at the top of the README
 - A Windows installer: Cincinnemi runs from the notification area, with FFmpeg and Node.js
   included, no administrator rights needed, and graphics card conversion for NVIDIA, Intel
   and AMD. The first account is made from the same computer without a setup code

@@ -8,6 +8,24 @@ the browser, and in apps for phones, tablets and televisions.
 
 Current version: 0.5.0. The project is young, so please report problems you find.
 
+<p align="center">
+  <img src="website/public/assets/img/shots/d-home.jpg" alt="The Cincinnemi home page in a browser, with a featured film and rows of films" width="880" />
+</p>
+
+<p align="center">
+  <img src="website/public/assets/img/shots/tv-home.jpg" alt="The television layout, with a side menu" width="430" />
+  <img src="website/public/assets/img/shots/d-player.jpg" alt="The player with subtitles and a preview picture above the timeline" width="430" />
+</p>
+
+<p align="center">
+  <img src="website/public/assets/img/shots/f-home.jpg" alt="The phone app home screen" width="170" />
+  <img src="website/public/assets/img/shots/f-rows.jpg" alt="Rows of films in the phone app" width="170" />
+  <img src="website/public/assets/img/shots/f-title.jpg" alt="A title page in the phone app" width="170" />
+  <img src="website/public/assets/img/shots/f-profile.jpg" alt="The profile page of the phone app" width="170" />
+</p>
+
+<p align="center"><sub>The web interface, a television and the phone app. The films and shows are fictional demonstration titles.</sub></p>
+
 ## Contents
 
 - [Features](#features)
@@ -74,8 +92,8 @@ The running server uses no third-party packages.
 
 ## Requirements
 
-- A Linux server, virtual machine or container (the install script targets **Debian 13**), or a
-  Windows 10 or 11 computer with the installer.
+- A Linux server, virtual machine or container (the install script targets **Debian 13**), a
+  computer or NAS that runs **Docker**, or a Windows 10 or 11 computer with the installer.
 - 2 processor cores and 2 GB of memory for direct playback. Converting video needs much
   more processor power; 4 cores or more are recommended.
 - A few gigabytes of free disk space per simultaneous converted stream, and room for
@@ -118,6 +136,40 @@ Read the setup code:
 ```bash
 journalctl -u cincinnemi | grep 'setup code' | tail -n 1
 ```
+
+### With Docker
+
+The image holds Node.js, FFmpeg and Cincinnemi, for Intel and ARM processors. Copy
+[`compose.yaml`](compose.yaml) to the computer, change `/path/to/your/media` to the folder
+with your movies and shows, and start it:
+
+```bash
+docker compose up -d
+```
+
+Read the one-time setup code from the log:
+
+```bash
+docker compose logs cincinnemi | grep "setup code"
+```
+
+Open `http://<computer>:8484`, enter the code and create the administrator account, then add
+folders from `/media` under **Settings → Libraries**.
+
+Accounts, watch history and pictures are in the `cincinnemi-data` volume. Your media is
+mounted read-only. If a bind-mounted media folder is not readable by the container's user,
+run it as the owner of your files with `user: "<uid>:<gid>"` in the compose file. To use an
+Intel or AMD graphics card, uncomment the `devices` and `group_add` lines, with the number
+that `getent group render` gives on the host.
+
+To update:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+To build the image yourself instead of downloading it, replace the `image:` line with
+`build: .` and run `docker compose up -d --build`.
 
 ### On Windows
 
@@ -522,7 +574,7 @@ audit.
 - Picture-based subtitles (PGS, VobSub) are not shown
 - The apps have to be built and installed by hand; there is no Apple TV or Samsung app
 - No music, live TV or parental controls
-- No Docker image
+- The Docker image has no NVIDIA support yet
 
 ## Development
 
@@ -550,6 +602,7 @@ npm run check
 | `apps/webos/` | The LG television app, which opens the web interface |
 | `test/` | Tests that generate their own video files |
 | `deploy/` | Install script, service definition and example settings |
+| `Dockerfile`, `compose.yaml` | The container image and an example Docker Compose file |
 | `desktop/windows/` | The Windows installer: tray program, installer script and build script |
 | `website/` | The project website, published with GitHub Pages. Its guide pages are made from this README and `docs/`, so editing them here updates the site |
 

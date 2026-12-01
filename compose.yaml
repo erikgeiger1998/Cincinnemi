@@ -1,0 +1,39 @@
+# Cincinnemi with Docker Compose.
+#
+#   1. Change the media path below to the folder that holds your movies and shows.
+#   2. docker compose up -d
+#   3. docker compose logs cincinnemi | grep "setup code"
+#   4. Open http://<this-computer>:8484, enter the code and create the administrator account.
+#   5. In Settings → Libraries, add folders from /media.
+services:
+  cincinnemi:
+    image: ghcr.io/erikgeiger1998/cincinnemi:latest
+    # To build it here instead of downloading it, remove the line above and use:
+    # build: .
+    container_name: cincinnemi
+    restart: unless-stopped
+    init: true
+    ports:
+      - "8484:8484"
+    environment:
+      # Optional. Covers, descriptions and subtitles can also be set up in the app's settings.
+      # CINCINNEMI_TMDB_KEY: ""
+      # CINCINNEMI_TMDB_LANGUAGE: "en-US"
+      # CINCINNEMI_MAX_TRANSCODES: "2"
+      # Set to 1 only when a reverse proxy you control is in front of it.
+      # CINCINNEMI_TRUST_PROXY: "0"
+      TZ: UTC
+    volumes:
+      # Accounts, watch history, pictures and settings.
+      - cincinnemi-data:/data
+      # Your media, read-only. Cincinnemi never changes it.
+      - /path/to/your/media:/media:ro
+    # An Intel or AMD graphics card makes conversion much cheaper. Share it with the container,
+    # and add the group that owns it: run `getent group render` on the host for its number.
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # group_add:
+    #   - "105"
+
+volumes:
+  cincinnemi-data:
