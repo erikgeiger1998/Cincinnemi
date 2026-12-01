@@ -58,6 +58,8 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
   const [error, setError] = useState('');
   const [controls, setControls] = useState(true);
   const [menu, setMenu] = useState<'audio' | 'subtitles' | 'speed' | null>(null);
+  /** The list of languages to download subtitles in, inside the subtitle menu. */
+  const [choosing, setChoosing] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [subtitle, setSubtitle] = useState<number | null>(null);
   const [tracks, setTracks] = useState<SubtitleChoice[]>([]);
@@ -427,6 +429,11 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
     if (playback) setTracks(playback.subtitles);
   }, [playback]);
 
+  useEffect(() => {
+    setChoosing(false);
+    setNote('');
+  }, [menu]);
+
   const findSubtitles = useCallback(
     async (again: boolean) => {
       setSearching(true);
@@ -459,6 +466,33 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
     fetched.current = itemId;
     void findSubtitles(false);
   }, [itemId, findSubtitles]);
+
+  /** Downloads the best subtitles in one language for this title, and switches to them. */
+  const downloadSubtitles = async (language: string) => {
+    setSearching(true);
+    setNote('');
+    try {
+      const result = await api<{
+        message: string;
+        selected: number | null;
+        subtitles: SubtitleChoice[];
+      }>(`/items/${id}/subtitles`, { body: { language } });
+      setTracks(result.subtitles);
+      if (result.selected === null) {
+        setNote(t(result.message));
+      } else {
+        picked.current = true;
+        setSubtitle(result.selected);
+        const code = result.subtitles.find((track) => track.id === result.selected)?.code;
+        if (code) rememberSubtitles(code);
+        setMenu(null);
+      }
+    } catch (e) {
+      setNote((e as Error).message);
+    } finally {
+      setSearching(false);
+    }
+  };
 
   const rememberSubtitles = (subtitleLanguage: string) => {
     api('/me', { method: 'PATCH', body: { preferences: { subtitleLanguage } } }).catch(() => {
@@ -735,7 +769,13 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
 
         {menu && playback && (
           <div className="menu">
-            <h2>{menu === 'speed' ? t('Playback speed') : t(menu === 'audio' ? 'Audio' : 'Subtitles')}</h2>
+            <h2>
+              {menu === 'speed'
+                ? t('Playback speed')
+                : menu === 'audio'
+                  ? t('Audio')
+                  : t(choosing ? 'Download subtitles' : 'Subtitles')}
+            </h2>
             {menu === 'speed' ? (
               [0.75, 1, 1.25, 1.5, 2].map((rate) => (
                 <button
@@ -765,6 +805,31 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
                   </small>
                 </button>
               ))
+            ) : choosing ? (
+              <>
+                <button disabled={searching} onClick={() => setChoosing(false)}>
+                  {t('Back')}
+                </button>
+                {playback.subtitleLanguages.map((language, i) => (
+                  <button
+                    key={language.code}
+                    autoFocus={i === 0}
+                    disabled={searching}
+                    onClick={() => void downloadSubtitles(language.code)}
+                  >
+                    {language.name}
+                  </button>
+                ))}
+                <div className="more">
+                  <small role="status">{searching ? t('Searching…') : note}</small>
+                  <small>
+                    Subtitles provided by{' '}
+                    <a href="https://opensubtitles.com" target="_blank" rel="noreferrer">
+                      OpenSubtitles.com
+                    </a>
+                  </small>
+                </div>
+              </>
             ) : (
               <>
                 <button
@@ -794,16 +859,8 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
                 ))}
                 {playback.subtitleDownloads && (
                   <div className="more">
-                    <button disabled={searching} onClick={() => void findSubtitles(true)}>
-                      {t(searching ? 'Searching…' : 'Find more subtitles')}
-                    </button>
+                    <button onClick={() => setChoosing(true)}>{t('More…')}</button>
                     {note && <small role="status">{note}</small>}
-                    <small>
-                      Subtitles provided by{' '}
-                      <a href="https://opensubtitles.com" target="_blank" rel="noreferrer">
-                        OpenSubtitles.com
-                      </a>
-                    </small>
                   </div>
                 )}
               </>

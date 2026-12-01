@@ -445,8 +445,39 @@ class _PlayerScreenState extends State<PlayerScreen>
     (tr('Off'), _subtitle == null, () => _chooseSubtitle(null)),
     for (final track in _subtitles)
       (track.name, track.id == _subtitle, () => _chooseSubtitle(track)),
-    (tr('Find more subtitles'), false, () => _fetchSubtitles(true)),
+    if (_playback?.subtitleDownloads ?? false)
+      (tr('More…'), false, _subtitleLanguages),
   ]);
+
+  /// Subtitles can be downloaded in any of these languages.
+  void _subtitleLanguages() => _menu(tr('Download subtitles'), [
+    for (final (code, name) in _playback!.subtitleLanguages)
+      (name, false, () => _downloadSubtitles(code)),
+  ]);
+
+  /// Finds the best subtitles in one language for this title and switches to them.
+  Future<void> _downloadSubtitles(String language) async {
+    _tell(tr('Searching…'));
+    try {
+      final answer = await api.post('/api/items/${widget.itemId}/subtitles', {
+        'language': language,
+      }) as Json;
+      if (!mounted) return;
+      final tracks = [
+        for (final t in answer['subtitles'] as List) Subtitle(t as Json),
+      ];
+      setState(() => _subtitles = tracks);
+      final chosen = answer['selected'] as int?;
+      if (chosen == null) {
+        _tell(tr(answer['message'] as String));
+        return;
+      }
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      _chooseSubtitle(tracks.firstWhere((t) => t.id == chosen));
+    } on ApiError catch (error) {
+      _tell(error.message);
+    }
+  }
 
   void _chooseSubtitle(Subtitle? track) {
     setState(() => _subtitle = track?.id);

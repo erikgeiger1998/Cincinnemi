@@ -69,9 +69,16 @@ const _translations = <String, (String, String)>{
     'Add meg az OpenSubtitles-felhasználóneved és jelszavad.',
     'Introdu utilizatorul și parola OpenSubtitles.',
   ),
-  'Find more subtitles': (
-    'További feliratok keresése',
-    'Caută mai multe subtitrări',
+  'More…': ('Továbbiak…', 'Mai multe…'),
+  'Searching…': ('Keresés…', 'Se caută…'),
+  'Download subtitles': ('Feliratok letöltése', 'Descarcă subtitrări'),
+  'OpenSubtitles has nothing in that language for this title.': (
+    'Az OpenSubtitlesen ehhez a címhez nincs felirat ezen a nyelven.',
+    'OpenSubtitles nu are subtitrări în această limbă pentru acest titlu.',
+  ),
+  'OpenSubtitles has nothing more in that language for this title.': (
+    'Az OpenSubtitlesen ehhez a címhez nincs több felirat ezen a nyelven.',
+    'OpenSubtitles nu mai are subtitrări în această limbă pentru acest titlu.',
   ),
   'Forward 10 seconds': ('Előre 10 másodpercet', 'Înainte 10 secunde'),
   'Highly rated': ('Magasan értékelt', 'Cu note mari'),

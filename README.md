@@ -64,6 +64,7 @@ Current version: 0.5.0. The project is young, so please report problems you find
 - Fetches covers, descriptions, cast and episode details from TMDB
 - Asks for an IMDb ID when a title cannot be found, and lets you correct wrong matches
 - Downloads missing subtitles from OpenSubtitles with each person's own account
+- In the player, **Subtitles → More…** lists languages; choosing one finds the best matching subtitles for that film, downloads them and starts them
 - Folders, people and server settings are managed in the app
 
 The running server uses no third-party packages.

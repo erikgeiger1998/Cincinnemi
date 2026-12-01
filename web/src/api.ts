@@ -178,6 +178,8 @@ export interface Playback {
   /** The viewer's languages are missing and may be downloaded now. */
   fetchSubtitles: boolean;
   subtitleDownloads: boolean;
+  /** Languages subtitles can be downloaded in, the viewer's own first. */
+  subtitleLanguages: { code: string; name: string }[];
   autoplayNext: boolean;
   next: Card | null;
   /** The following film of a collection. */

@@ -187,6 +187,11 @@ class Playback {
       ],
       preferredSubtitle = json['preferredSubtitle'] as int?,
       fetchSubtitles = json['fetchSubtitles'] == true,
+      subtitleDownloads = json['subtitleDownloads'] == true,
+      subtitleLanguages = [
+        for (final l in json['subtitleLanguages'] as List? ?? [])
+          ((l as Json)['code'] as String, l['name'] as String),
+      ],
       autoplayNext = json['autoplayNext'] != false,
       markers = [
         for (final m in json['markers'] as List? ?? []) Marker(m as Json),
@@ -208,6 +213,10 @@ class Playback {
   final List<Subtitle> subtitles;
   final int? preferredSubtitle;
   final bool fetchSubtitles;
+
+  /// Whether this server can download subtitles, and the languages to choose from.
+  final bool subtitleDownloads;
+  final List<(String, String)> subtitleLanguages;
   final bool autoplayNext;
   final List<Marker> markers;
   final Item? next;

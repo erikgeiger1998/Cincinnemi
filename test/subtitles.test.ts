@@ -116,6 +116,26 @@ describe('downloading subtitles', () => {
     assert.equal(service.shouldFetch(1, 5, scanned, ['en', 'hu']), false);
   });
 
+  test('a chosen language is searched for, downloaded and handed over to play', async () => {
+    const scanned = [{ id: 0, language: 'eng', label: 'eng' }];
+    calls.length = 0;
+    const answer = await service.fetch(1, 5, scanned, [], false, 'en');
+    assert.equal(answer.added, 1, 'a second English file, although one is in the video');
+    const search = calls.find((c) => c.url.pathname.endsWith('/subtitles'))!.url;
+    assert.equal(search.searchParams.get('languages'), 'en');
+    const mine = describeTracks(service.tracks(1, 5, scanned));
+    assert.deepEqual(mine.map((t) => t.name), ['English', 'Hungarian · downloaded', 'English · downloaded']);
+    assert.equal(answer.selected, mine[2]!.id, 'the new track is the one to switch to');
+
+    const again = await service.fetch(1, 5, scanned, [], false, 'en');
+    assert.deepEqual([again.added, again.selected], [0, null], 'the same file is not offered twice');
+    assert.match(again.message, /nothing more in that language/);
+    const none = await service.fetch(1, 5, scanned, [], false, 'ro');
+    assert.match(none.message, /nothing in that language/);
+    await assert.rejects(service.fetch(1, 5, scanned, [], false, 'xx'), /listed languages/);
+    assert.equal(service.tracks(2, 5, scanned).length, 1, 'still not shown to other people');
+  });
+
   test('the daily limit is respected', async () => {
     quota = 0;
     const answer = await service.fetch(1, 6, [], ['hu'], false);

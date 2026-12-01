@@ -3,6 +3,8 @@
 ## Unreleased
 
 Added
+- In the player, Subtitles has a More… button. Choosing a language finds the best subtitles
+  for that film, downloads them and switches to them, on the web, on televisions and in the apps
 - Search also finds films and shows by their original title
 - Search ignores accents, so "miutan" finds "Miután"
 

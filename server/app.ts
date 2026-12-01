@@ -11,7 +11,7 @@ import { attachment, Downloads } from './downloads.ts';
 import { detectHardware } from './hardware.ts';
 import { contentType, HttpError, readJson, sendFile, sendJson } from './http.ts';
 import { Images, WIDTHS } from './images.ts';
-import { languageKey } from './languages.ts';
+import { LANGUAGE_CODES, languageKey } from './languages.ts';
 import { seedLibraries } from './libraries.ts';
 import { audioTracks, Library, subtitleTracks, toCard, type ItemRow } from './library.ts';
 import { inputArgs, run, type Marker } from './media.ts';
@@ -308,6 +308,17 @@ export async function createApp(
     return { subtitles: tracks, preferredSubtitle: preferred?.id ?? null };
   }
 
+  /** The languages subtitles can be downloaded in, the viewer's own first. */
+  function subtitleLanguages(user: User) {
+    const locale = user.preferences.appLanguage || 'en';
+    const names = new Intl.DisplayNames([locale], { type: 'language' });
+    const own = user.preferences.downloadLanguages.filter((code) => LANGUAGE_CODES.includes(code));
+    return [...new Set([...own, ...LANGUAGE_CODES])].map((code) => {
+      const name = names.of(code) ?? code;
+      return { code, name: name.charAt(0).toLocaleUpperCase(locale) + name.slice(1) };
+    });
+  }
+
   signedIn('GET', /^\/api\/subtitle-account$/, ({ res }, user) => {
     sendJson(res, 200, { available: subtitles.available, account: subtitles.account(user.id) });
   });
@@ -330,10 +341,11 @@ export async function createApp(
 
   signedIn('POST', /^\/api\/items\/(\d+)\/subtitles$/, async ({ req, res, params }, user) => {
     const item = findVideo(user, params[0]);
-    const { again } = await readJson(req);
+    const { again, language } = await readJson(req);
+    if (language !== undefined && typeof language !== 'string') throw new HttpError(400, 'Choose one of the listed languages.');
     if (!searches.allow(`search|${user.id}`)) throw new HttpError(429, 'Too many searches. Try again in a few minutes.');
     const result = await subtitles.fetch(
-      user.id, item.id, subtitleTracks(item), user.preferences.downloadLanguages, again === true,
+      user.id, item.id, subtitleTracks(item), user.preferences.downloadLanguages, again === true, language,
     );
     sendJson(res, 200, { ...result, ...subtitleChoices(user, item) });
   });
@@ -388,6 +400,7 @@ export async function createApp(
       ...subtitleChoices(user, item),
       fetchSubtitles: subtitles.shouldFetch(user.id, item.id, scanned, user.preferences.downloadLanguages),
       subtitleDownloads: subtitles.available,
+      subtitleLanguages: subtitleLanguages(user),
       autoplayNext,
       next: next ? toCard(next) : null,
       // Apart from `next`, which is always an episode.

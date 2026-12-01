@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { HttpError } from './http.ts';
-import { languageKey } from './languages.ts';
+import { LANGUAGE_CODES, languageKey } from './languages.ts';
 import type { SubtitleTrack } from './media.ts';
 import { describeTracks, type TrackInfo } from './tracks.ts';
 import { VERSION } from './version.ts';
@@ -76,14 +76,16 @@ export async function movieHash(path: string): Promise<string | null> {
   }
 }
 
-export function chooseSubtitle(results: Found[], language: string): Found | null {
+/** The best subtitle in a language, leaving out files that are already taken. */
+export function chooseSubtitle(results: Found[], language: string, skip: ReadonlySet<number> = new Set()): Found | null {
   const score = ({ attributes: a }: Found) => [
     a.moviehash_match ? 1 : 0, a.ai_translated ? 0 : 1, a.hearing_impaired ? 0 : 1, a.from_trusted ? 1 : 0,
     a.download_count ?? 0,
   ];
   const usable = results.filter(
     ({ attributes: a }) =>
-      languageKey(a.language) === language && !a.foreign_parts_only && !a.machine_translated && a.files?.[0],
+      languageKey(a.language) === language && !a.foreign_parts_only && !a.machine_translated && a.files?.[0] &&
+      !skip.has(a.files[0].file_id),
   );
   usable.sort((x, y) => {
     const [a, b] = [score(x), score(y)];
@@ -99,7 +101,7 @@ export class SubtitleService {
   #request: typeof fetch;
   #folder: string;
   #tokens = new Map<number, { token: string; host: string; expires: number }>();
-  #running = new Map<string, Promise<{ added: number; message: string }>>();
+  #running = new Map<string, Promise<{ added: number; message: string; selected: number | null }>>();
 
   constructor(db: Db, config: Config, request: typeof fetch = fetch) {
     this.#db = db;
@@ -272,27 +274,45 @@ export class SubtitleService {
     );
   }
 
-  fetch(userId: number, itemId: number, scanned: SubtitleTrack[], wanted: string[], again: boolean) {
-    const key = `${userId}:${itemId}`;
+  /**
+   * Downloads subtitles for a title. Without a language that is the viewer's wanted ones that
+   * are missing; with one, the best file in that language that the viewer does not have yet.
+   * `selected` is the new track, for the player to switch to.
+   */
+  fetch(userId: number, itemId: number, scanned: SubtitleTrack[], wanted: string[], again: boolean, only?: string) {
+    const key = `${userId}:${itemId}:${only ?? ''}`;
     let job = this.#running.get(key);
     if (!job) {
-      job = this.#fetch(userId, itemId, scanned, wanted, again).finally(() => this.#running.delete(key));
+      job = this.#fetch(userId, itemId, scanned, wanted, again, only).finally(() => this.#running.delete(key));
       this.#running.set(key, job);
     }
     return job;
   }
 
-  async #fetch(userId: number, itemId: number, scanned: SubtitleTrack[], wanted: string[], again: boolean) {
+  async #fetch(
+    userId: number, itemId: number, scanned: SubtitleTrack[], wanted: string[], again: boolean, only?: string,
+  ) {
     if (!this.available) throw new HttpError(400, 'Subtitle downloads are not set up on this server.');
-    if (!wanted.length) return { added: 0, message: 'Choose subtitle languages under Settings → My profile.' };
-    const languages = this.missing(userId, itemId, scanned, wanted, again);
-    if (!languages.length) return { added: 0, message: 'You already have every language you asked for.' };
+    if (only && !LANGUAGE_CODES.includes(only)) throw new HttpError(400, 'Choose one of the listed languages.');
+    if (!only && !wanted.length) {
+      return { added: 0, message: 'Choose subtitle languages under Settings → My profile.', selected: null };
+    }
+    const languages = only ? [only] : this.missing(userId, itemId, scanned, wanted, again);
+    if (!languages.length) {
+      return { added: 0, message: 'You already have every language you asked for.', selected: null };
+    }
+    // Files this viewer has downloaded already, so asking again brings another one.
+    const taken = new Set(
+      (this.#db.prepare('SELECT file_id FROM downloaded_subtitles WHERE user_id = ? AND item_id = ?')
+        .all(userId, itemId) as { file_id: number }[]).map((row) => row.file_id),
+    );
+    const had = describeTracks(this.tracks(userId, itemId, scanned)).some((t) => t.code === only && !t.forced);
     const account = this.#account(userId);
     if (account && !account.valid) {
       throw new HttpError(400, 'Sign in to OpenSubtitles again under Settings → My profile.');
     }
     if (account && account.blocked_until > Date.now()) {
-      return { added: 0, message: 'Your daily OpenSubtitles download limit is used up.' };
+      return { added: 0, message: 'Your daily OpenSubtitles download limit is used up.', selected: null };
     }
 
     const video = this.#db
@@ -322,8 +342,9 @@ export class SubtitleService {
     const { data } = (await response.json()) as { data: Found[] };
 
     let added = 0;
+    let selected: number | null = null;
     for (const language of languages) {
-      const best = chooseSubtitle(data ?? [], language);
+      const best = chooseSubtitle(data ?? [], language, taken);
       if (best) {
         const fileId = best.attributes.files![0]!.file_id;
         const answer = await this.#call(
@@ -337,6 +358,7 @@ export class SubtitleService {
           this.#db.prepare('UPDATE subtitle_accounts SET blocked_until = ?, remaining = 0 WHERE user_id = ?').run(reset, userId);
           return {
             added,
+            selected,
             message: account
               ? 'Your daily OpenSubtitles download limit is used up.'
               : 'The free downloads for today are used up. Sign in to OpenSubtitles under Settings → My profile.',
@@ -344,7 +366,9 @@ export class SubtitleService {
         }
         if (answer.status === 401) this.#tokens.delete(userId);
         if (!answer.ok || !result.link) throw new HttpError(502, `OpenSubtitles download failed (${answer.status}).`);
-        await this.#save(userId, itemId, language, fileId, best.attributes.moviehash_match === true, result.link);
+        selected =
+          (await this.#save(userId, itemId, language, fileId, best.attributes.moviehash_match === true, result.link)) ??
+          selected;
         if (typeof result.remaining === 'number') {
           this.#db.prepare('UPDATE subtitle_accounts SET remaining = ? WHERE user_id = ?').run(result.remaining, userId);
         }
@@ -357,13 +381,18 @@ export class SubtitleService {
         )
         .run(userId, itemId, language, Date.now());
     }
-    return {
-      added,
-      message: added ? `Downloaded subtitles: ${added}.` : 'OpenSubtitles has nothing in your languages for this title.',
-    };
+    const nothing = !only
+      ? 'OpenSubtitles has nothing in your languages for this title.'
+      : had
+        ? 'OpenSubtitles has nothing more in that language for this title.'
+        : 'OpenSubtitles has nothing in that language for this title.';
+    return { added, selected, message: added ? `Downloaded subtitles: ${added}.` : nothing };
   }
 
-  async #save(userId: number, itemId: number, language: string, fileId: number, exact: boolean, link: string) {
+  /** Saves a downloaded file and returns the id of its track, or null when it was there already. */
+  async #save(
+    userId: number, itemId: number, language: string, fileId: number, exact: boolean, link: string,
+  ): Promise<number | null> {
     const url = new URL(link);
     if (url.protocol !== 'https:' || !/(^|\.)opensubtitles\.(com|org)$/.test(url.hostname)) {
       throw new HttpError(502, 'OpenSubtitles returned an unexpected download address.');
@@ -381,11 +410,12 @@ export class SubtitleService {
     if (!bytes.includes('-->')) throw new HttpError(502, 'The downloaded file is not a subtitle.');
     const file = `${userId}-${itemId}-${fileId}.srt`;
     await writeFile(join(this.#folder, file), bytes);
-    this.#db
+    const saved = this.#db
       .prepare(
         `INSERT INTO downloaded_subtitles (user_id, item_id, language, file_id, file, exact) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(user_id, item_id, file_id) DO NOTHING`,
       )
       .run(userId, itemId, language, fileId, file, exact ? 1 : 0);
+    return saved.changes ? DOWNLOADED + Number(saved.lastInsertRowid) : null;
   }
 }
