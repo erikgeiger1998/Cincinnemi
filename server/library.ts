@@ -169,6 +169,43 @@ export class Library {
     return all.slice(index + 1).find((e) => e.season !== item.season || e.episode !== item.episode);
   }
 
+  /** Names, descriptions and posters of a show's seasons, in the viewer's language. */
+  seasons(userId: number, showId: number) {
+    const rows = this.#db
+      .prepare(
+        `WITH viewer AS (
+           SELECT COALESCE(json_extract(preferences, '$.appLanguage'), '') AS language FROM users WHERE id = ?
+         )
+         SELECT base.season, COALESCE(local.name, base.name) AS name,
+           COALESCE(local.overview, base.overview) AS overview, COALESCE(local.poster, base.poster) AS poster
+         FROM seasons AS base
+         CROSS JOIN viewer
+         LEFT JOIN seasons AS local ON local.show_id = base.show_id AND local.season = base.season
+           AND local.language = viewer.language AND viewer.language != ''
+         WHERE base.show_id = ? AND base.language = ''
+           AND base.season IN (SELECT season FROM items WHERE parent_id = base.show_id)
+         ORDER BY base.season`,
+      )
+      .all(userId, showId) as { season: number; name: string | null; overview: string | null; poster: string | null }[];
+    return rows.map((row) => ({
+      ...row,
+      poster: row.poster ? `/api/images/${showId}/season-${row.season}?v=${version(row.poster)}` : null,
+    }));
+  }
+
+  /** The file behind a season poster. */
+  seasonPoster(userId: number, showId: number, season: number): string | null {
+    const row = this.#db
+      .prepare(
+        `SELECT seasons.poster FROM seasons JOIN users ON users.id = ?
+         WHERE show_id = ? AND season = ? AND poster IS NOT NULL
+           AND language IN ('', COALESCE(json_extract(users.preferences, '$.appLanguage'), ''))
+         ORDER BY language DESC LIMIT 1`,
+      )
+      .get(userId, showId, season) as { poster: string } | undefined;
+    return row?.poster ?? null;
+  }
+
   /** The episode a show's play button should start. */
   upNext(userId: number, showId: number): ItemRow | undefined {
     const all = this.episodes(userId, showId);

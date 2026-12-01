@@ -4,6 +4,7 @@ import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { HttpError } from './http.ts';
 import { APP_LANGUAGES } from './languages.ts';
+import { comparable } from './names.ts';
 import { listUsers } from './users.ts';
 
 const API = 'https://api.themoviedb.org/3';
@@ -15,6 +16,16 @@ interface Result {
   name?: string;
   release_date?: string;
   first_air_date?: string;
+  original_title?: string;
+  original_name?: string;
+  popularity?: number;
+}
+
+interface Season {
+  season_number: number;
+  name?: string;
+  overview?: string;
+  poster_path?: string | null;
 }
 
 interface Details extends Result {
@@ -24,6 +35,7 @@ interface Details extends Result {
   genres?: { name: string }[];
   credits?: { cast?: { name: string }[]; crew?: { name: string; job: string }[] };
   created_by?: { name: string }[];
+  seasons?: Season[];
   images?: { backdrops?: Image[]; logos?: Image[] };
   videos?: { results?: Video[] };
   poster_path?: string | null;
@@ -72,6 +84,35 @@ export function chooseTrailer(videos: Video[], language: string): string | null 
     (v) => v.site === 'YouTube' && /^[\w-]{6,20}$/.test(v.key) && ['Trailer', 'Teaser'].includes(v.type),
   );
   return usable.sort((a, b) => score(b) - score(a))[0]?.key ?? null;
+}
+
+const yearOf = (result: Result) => Number((result.release_date ?? result.first_air_date ?? '').slice(0, 4)) || null;
+
+/**
+ * Picks the result that fits a file's title and year best: the same name counts most, then
+ * the year, then how well known the title is. A film must be within a year of the one given.
+ */
+export function bestMatch(results: Result[], title: string, year: number | null, kind: 'movie' | 'show'): Result | null {
+  const wanted = comparable(title);
+  const score = (result: Result) => {
+    const names = [result.title, result.name, result.original_title, result.original_name]
+      .filter((name) => name !== undefined)
+      .map(comparable)
+      .filter(Boolean);
+    let points = 0;
+    if (names.includes(wanted)) points = 100;
+    else if (names.some((name) => name.startsWith(wanted) || wanted.startsWith(name))) points = 50;
+    const found = yearOf(result);
+    if (year && found) points += found === year ? 30 : Math.abs(found - year) === 1 ? 15 : 0;
+    return points + Math.min(result.popularity ?? 0, 100) / 10;
+  };
+  // A show's folder may carry the year of a later season, so only films are ruled out by year.
+  const possible = results.filter((result) => {
+    const found = yearOf(result);
+    return kind === 'show' || !year || !found || Math.abs(found - year) <= 1;
+  });
+  // Ties keep TMDB's own order.
+  return possible.map((result) => ({ result, points: score(result) })).sort((a, b) => b.points - a.points)[0]?.result ?? null;
 }
 
 /** Everything about a title in one request, with artwork and videos in useful languages. */
@@ -152,20 +193,33 @@ function client(db: Db, config: Config, request: typeof fetch) {
 
   const search = async (row: Row): Promise<number | null> => {
     const type = typeOf(row.kind);
-    const attempts: Record<string, string>[] = [{ query: row.title }];
-    if (row.year) {
-      attempts.unshift({ query: row.title, [type === 'movie' ? 'year' : 'first_air_date_year']: String(row.year) });
-    }
-    for (const query of attempts) {
-      const { results } = await call<{ results: Result[] }>(`/search/${type}`, query);
-      // Without the year filter, a film from a very different year is the wrong one.
-      const match = results.find((result) => {
-        const year = Number((result.release_date ?? result.first_air_date ?? '').slice(0, 4));
-        return !row.year || !year || Math.abs(year - row.year) <= 1;
-      });
-      if (match) return match.id;
+    // The title as filed, then without a trailing subtitle or episode list.
+    const shorter = row.title.split(/\s+[-–:]\s+/)[0]!;
+    for (const title of new Set([row.title, shorter])) {
+      const attempts: Record<string, string>[] = [{ query: title }];
+      if (row.year) {
+        attempts.unshift({ query: title, [type === 'movie' ? 'year' : 'first_air_date_year']: String(row.year) });
+      }
+      for (const query of attempts) {
+        const { results } = await call<{ results: Result[] }>(`/search/${type}`, query);
+        const match = bestMatch(results, title, row.year, row.kind);
+        if (match) return match.id;
+      }
     }
     return null;
+  };
+
+  /** Saves each season's name, description and poster. */
+  const saveSeasons = async (showId: number, tmdbId: number, list: Season[], language: string) => {
+    for (const season of list) {
+      const poster = season.poster_path
+        ? await download(season.poster_path, 'w500', `season-${showId}-${tmdbId}-${season.season_number}${language && `-${language}`}.jpg`)
+        : null;
+      db.prepare(
+        `INSERT OR REPLACE INTO seasons (show_id, season, language, name, overview, poster)
+         SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM items WHERE id = ?)`,
+      ).run(showId, season.season_number, language, season.name || null, season.overview || null, poster, showId);
+    }
   };
 
   /** Writes TMDB's details to a title. A hand-picked match replaces everything. */
@@ -212,6 +266,8 @@ function client(db: Db, config: Config, request: typeof fetch) {
 
     // Translations belong to the previous lookup, which may have been a different title.
     db.prepare('DELETE FROM translations WHERE item_id = ?').run(row.id);
+    db.prepare('DELETE FROM seasons WHERE show_id = ?').run(row.id);
+    if (type === 'tv') await saveSeasons(row.id, tmdbId, details.seasons ?? [], '');
     db.prepare(
       `UPDATE items SET title = COALESCE(?, title), year = COALESCE(?, year),
          overview = COALESCE(?, overview), genres = COALESCE(?, genres), rating = COALESCE(?, rating),
@@ -306,6 +362,7 @@ function client(db: Db, config: Config, request: typeof fetch) {
             genres.length ? JSON.stringify(genres) : null, logo,
             chooseTrailer(details.videos?.results ?? [], code),
           );
+          if (row.kind === 'show') await saveSeasons(row.id, row.tmdb_id, details.seasons ?? [], code);
         }
         const seasons = db
           .prepare(

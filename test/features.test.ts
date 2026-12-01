@@ -420,7 +420,8 @@ test('upgrading from version 0.2 looks titles up again and keeps history', async
   old.close();
   const db = openDatabase(dir);
   const row = db.prepare('SELECT tmdb_id, tmdb_checked, signature, logo FROM items').get();
-  assert.deepEqual({ ...row }, { tmdb_id: 99, tmdb_checked: 0, signature: null, logo: null });
+  // The match is looked up again with the better name reading; history stays.
+  assert.deepEqual({ ...row }, { tmdb_id: null, tmdb_checked: 0, signature: null, logo: null });
   assert.equal((db.prepare('SELECT position FROM progress').get() as any).position, 77);
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM my_list').get() as any).n, 1);
   db.close();

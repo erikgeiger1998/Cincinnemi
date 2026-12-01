@@ -9,7 +9,7 @@ import { openDatabase } from '../server/db.ts';
 import { Scanner } from '../server/scanner.ts';
 import { seedLibraries } from '../server/libraries.ts';
 import { Library } from '../server/library.ts';
-import { matchByImdb, unmatchedWhere } from '../server/tmdb.ts';
+import { bestMatch, matchByImdb, unmatchedWhere } from '../server/tmdb.ts';
 
 /** A stand-in for TMDB that knows two films and one show. */
 const requests: string[] = [];
@@ -22,9 +22,16 @@ const fake = (async (input: URL | string) => {
   const hungarian = language === 'hu-HU';
   const query = url.searchParams.get('query');
   if (path === '/search/movie') {
-    return Response.json({ results: query === 'Heat' ? [{ id: 1, release_date: '1995-12-15' }] : [] });
+    return Response.json({ results: query === 'Heat' ? [{ id: 1, title: 'Heat', release_date: '1995-12-15' }] : [] });
   }
-  if (path === '/search/tv') return Response.json({ results: [{ id: 7, first_air_date: '2008-01-01' }] });
+  if (path === '/search/tv') {
+    return Response.json({
+      results: [
+        { id: 99, name: 'Some Show: Aftershow', first_air_date: '2010-01-01', popularity: 90 },
+        { id: 7, name: 'Some Show', first_air_date: '2008-01-01', popularity: 5 },
+      ],
+    });
+  }
   if (path === '/movie/1') {
     return Response.json({
       id: 1, title: language === 'ro-RO' ? 'Obsesia' : hungarian ? 'Szemtől szemben' : 'Heat', release_date: '1995-12-15', imdb_id: 'tt0113277',
@@ -43,12 +50,30 @@ const fake = (async (input: URL | string) => {
   if (path === '/movie/2') {
     return Response.json({ id: 2, title: 'The Right One', release_date: '2001-01-01', overview: 'Found by ID.', poster_path: '/p2.jpg' });
   }
-  if (path === '/tv/7') return Response.json({ id: 7, name: 'Some Show', overview: 'Episodes.', poster_path: '/s.jpg' });
+  if (path === '/tv/7') {
+    const name = hungarian ? '1. évad' : 'Season 1';
+    return Response.json({
+      id: 7, name: 'Some Show', overview: 'Episodes.', poster_path: '/s.jpg',
+      seasons: [{ season_number: 1, name, overview: `About ${name}`, poster_path: `/season-${language}.jpg` }],
+    });
+  }
   if (path === '/tv/7/season/1') {
     return Response.json({ episodes: [{ episode_number: 1, name: 'The Real Title', overview: 'It begins.', still_path: '/e.jpg' }] });
   }
   return new Response('', { status: 404 });
 }) as typeof fetch;
+
+test('the best fit is chosen by name, then year, then popularity', () => {
+  const results = [
+    { id: 1, title: 'Home Alone 3', release_date: '1997-12-12', popularity: 40 },
+    { id: 2, title: 'Home Alone', release_date: '1990-11-16', popularity: 30 },
+    { id: 3, title: 'Reszkessetek', original_title: 'Home Alone', release_date: '1971-01-01', popularity: 99 },
+  ];
+  assert.equal(bestMatch(results, 'Home Alone', 1990, 'movie')!.id, 2);
+  assert.equal(bestMatch(results, 'home alone', null, 'movie')!.id, 3, 'the original title counts');
+  assert.equal(bestMatch(results, 'Home Alone', 2020, 'movie'), null, 'the wrong year is no match');
+  assert.equal(bestMatch([{ id: 4, name: 'Dark', first_air_date: '2017-01-01' }], 'Dark', 2020, 'show')!.id, 4);
+});
 
 describe('automatic details', () => {
   const root = mkdtempSync(join(tmpdir(), 'cincinnemi-tmdb-'));
@@ -97,6 +122,16 @@ describe('automatic details', () => {
     const episode = film('S01E01');
     assert.deepEqual([episode.title, episode.overview], ['The Real Title', 'It begins.']);
     assert.match(episode.backdrop, /still-/);
+  });
+
+  test('season names and posters are saved', () => {
+    const show = db.prepare("SELECT id FROM items WHERE kind = 'show'").get() as { id: number };
+    db.exec("INSERT OR IGNORE INTO users (id, username, password_hash, created_at) VALUES (9, 'viewer', 'x', 0)");
+    const [season] = new Library(db).seasons(9, show.id);
+    assert.deepEqual([season!.season, season!.name], [1, '1. évad']);
+    assert.match(season!.poster!, /\/season-1\?v=/);
+    assert.match(new Library(db).seasonPoster(9, show.id, 1)!, /season-\d+-7-1\.jpg$/);
+    db.exec('DELETE FROM users WHERE id = 9');
   });
 
   test('later scans keep what was fetched and do not ask again', async () => {

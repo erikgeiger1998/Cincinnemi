@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.1
+
+Fixed
+- Show names in release folders, such as `Show.Name.S01.1080p`, are read correctly, and
+  seasons in separate folders form one show
+- Language and streaming tags are removed from movie and episode titles
+- Hungarian season and episode naming is understood
+- Samples, trailers and other extras that come with downloads are skipped
+
+Changed
+- The best match is chosen by name, year and popularity
+- Shows have season posters, names and descriptions
+
+Upgrading looks every title up again, except matches chosen by hand.
+
 ## 0.3.0
 
 Added

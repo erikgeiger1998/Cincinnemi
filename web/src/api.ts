@@ -97,6 +97,7 @@ export interface Detail extends Card {
   directors: string[];
   similar: Card[];
   episodes?: Card[];
+  seasons?: { season: number; name: string | null; overview: string | null; poster: string | null }[];
   upNext?: Card | null;
   audio?: { language: string | null; title: string | null; codec: string; channels: number }[];
   subtitles?: string[];

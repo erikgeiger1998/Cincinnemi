@@ -4,7 +4,7 @@ A self-hosted media server for your own movies and TV shows. It runs on your har
 reads your video folders and gives everyone in your home a modern streaming interface in
 the browser, on desktop and phone.
 
-Current version: 0.3. The project is young, so please report problems you find.
+Current version: 0.3.1. The project is young, so please report problems you find.
 
 ## Contents
 
@@ -157,10 +157,15 @@ tv/
 ```
 
 - Release-style names such as `Film.Name.2019.1080p.mkv` are understood too.
+- Each season may have its own folder, such as `Show.Name.S01.1080p` or `Show Name 2. évad`.
+  Folders with the same show name appear as one show.
 - Including the year gives much better matches.
 - Artwork may be named `poster`, `folder`, `cover`, `fanart` or `backdrop`, as JPG, PNG
   or WebP.
 - An IMDb ID in a name, such as `Film Name (2019) {imdb-tt0000000}`, is used directly.
+- Samples, trailers and extras are skipped: files such as `sample-film`, `film.sample` or
+  `film-trailer`, folders such as `Sample` or `Extras`, and a much smaller second video
+  beside a film (under 5% of its size and 250 MB).
 - Symbolic links are ignored.
 
 ## Using Cincinnemi
@@ -199,7 +204,10 @@ NVIDIA cards are not supported yet.
 ### Libraries and details
 
 Scans run at startup, at a set interval and when you press **Scan**. With a TMDB key,
-new titles receive their covers and descriptions during the scan. Titles that are not
+new titles receive their covers and descriptions during the scan. The best match for the
+name and year provides the title, poster, wide picture and logo, as well as season
+posters and episode titles. Titles and IDs come from TMDB, which also records each
+title's IMDb ID; IMDb itself is not queried. Titles that are not
 found appear under **Settings → Libraries**, where you paste their IMDb ID. The same box
 on a title's page fixes a wrong match. Text from `.nfo` files takes priority.
 

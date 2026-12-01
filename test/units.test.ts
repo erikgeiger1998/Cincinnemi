@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hashPassword, RateLimiter, validateCredentials, verifyPassword } from '../server/auth.ts';
 import { parseRange } from '../server/http.ts';
-import { parseEpisodeName, parseMovieName } from '../server/names.ts';
+import {
+  isExtraFile, isExtraFolder, parseEpisodeName, parseMovieName, parseSeasonFolder, parseShowName,
+} from '../server/names.ts';
 import { parseNfo } from '../server/nfo.ts';
 import { planPlayback, type Playable } from '../server/playback.ts';
 import { decodeSubtitle, toWebVtt } from '../server/subtitles.ts';
@@ -27,6 +29,54 @@ test('episode names', () => {
   assert.deepEqual(parseEpisodeName('03 - Pilot', 'Season 4'), { season: 4, episode: 3, title: 'Pilot' });
   assert.equal(parseEpisodeName('Film 1920x1080'), null);
   assert.equal(parseEpisodeName('Behind the scenes'), null);
+});
+
+test('show names come out of release folders', () => {
+  const cases: [string, string, number | null, number | null][] = [
+    ['Signal.Lab.S01.1080p.AMZN.WEB-DL.DDP5.1.H.264.HUN-GRP', 'Signal Lab', null, 1],
+    ['Signal.Lab.S02.HUN.720p.WEB.x264', 'Signal Lab', null, 2],
+    ['Signal Lab 1. évad', 'Signal Lab', null, 1],
+    ['Signal.Lab.Season.3.Complete.BDRip', 'Signal Lab', null, 3],
+    ['Signal.Lab.2019.S01-S03.1080p', 'Signal Lab', 2019, null],
+    ['Signal Lab (2019)', 'Signal Lab', 2019, null],
+    ['9-1-1', '9-1-1', null, null],
+    ['Season of the Witch', 'Season of the Witch', null, null],
+  ];
+  for (const [input, title, year, season] of cases) {
+    assert.deepEqual(parseShowName(input), { title, year }, input);
+    assert.equal(parseSeasonFolder(input), season, input);
+  }
+});
+
+test('release marks are removed without harming real titles', () => {
+  assert.equal(parseMovieName('Heat.HUN.DVDRip.XviD').title, 'Heat');
+  assert.equal(parseMovieName('Attila the Hun (2001)').title, 'Attila the Hun');
+  assert.equal(parseMovieName('A Complete Unknown (2024)').title, 'A Complete Unknown');
+  const episode = (name: string) => parseEpisodeName(name)?.title;
+  assert.equal(episode('Signal.Lab.S01E01.HUN.1080p.WEB-DL'), null);
+  assert.equal(episode('Signal.Lab.S01E02.The.Visit.HUN.AMZN.WEB-DL.1080p'), 'The Visit');
+  assert.equal(episode('Signal.Lab.S01E03.MULTi.1080p'), null);
+  assert.deepEqual(parseEpisodeName('Signal.Lab.1.evad.05.resz.hun'), { season: 1, episode: 5, title: null });
+});
+
+test('samples and other extras are recognised', () => {
+  for (const name of [
+    'sample', 'Sample-heat.1995', 'sample_heat', 'Heat.1995.1080p-GRP.sample', 'heat-sample', 'heat.sample2',
+    'Heat (1995)-trailer', 'Heat Trailer', 'Heat [Sample]', 'Heat-behindthescenes', 'Heat-deleted2',
+    'Heat-featurette', 'proof', 'RARBG.com', 'www.example.org',
+  ]) {
+    assert.equal(isExtraFile(name), true, name);
+  }
+  for (const name of [
+    'Heat (1995)', 'The.Interview.2014.1080p', 'Free.Sample.2012', 'Trailer Park Boys S01E01', 'Samples of Life (2001)',
+    'The Trailer (2020)', 'Deleted (2022)', 'Spider-Man (2002)', 'Short.Term.12.2013',
+  ]) {
+    assert.equal(isExtraFile(name), false, name);
+  }
+  for (const name of ['Sample', 'Samples', 'Extras', 'Extrák', 'Bónusz', 'Featurettes', 'Proof', 'Trailers']) {
+    assert.equal(isExtraFolder(name), true, name);
+  }
+  for (const name of ['Season 1', 'Heat (1995)', 'The Extra Man (2010)']) assert.equal(isExtraFolder(name), false, name);
 });
 
 test('nfo files', () => {

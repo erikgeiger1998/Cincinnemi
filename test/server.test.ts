@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from 'node:fs';
+import {
+  copyFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync,
+} from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -187,6 +189,59 @@ describe('server', () => {
     for (const path of ['/..%2f..%2fpackage.json', '/%2e%2e%2fpackage.json', '/assets/..%2f..%2fpackage.json']) {
       assert.doesNotMatch(await (await call(path)).text(), /devDependencies/, path);
     }
+  });
+
+  test('seasons in separate release folders make one show with clean titles', async () => {
+    const tv = config.showDirs[0]!;
+    const clip = join(media, 'tv', 'Signal Lab', 'Season 2', 'Signal Lab S02E01 Return.mkv');
+    const releases = [
+      ['Night.Shift.S01.1080p.WEB-DL.HUN-GRP', 'Night.Shift.S01E01.HUN.1080p.WEB-DL.mkv'],
+      ['Night.Shift.S02.HUN.720p.WEB.x264', 'Night.Shift.S02E01.The.Return.HUN.720p.mkv'],
+    ];
+    for (const [folder, file] of releases) {
+      mkdirSync(join(tv, folder!));
+      copyFileSync(clip, join(tv, folder!, file!));
+    }
+    // Entries as an earlier version made them, one per folder, each marked by the viewer.
+    for (const [index, [folder]] of releases.entries()) {
+      const { lastInsertRowid } = db
+        .prepare("INSERT INTO items (kind, key, root, title, added_at) VALUES ('show', ?, ?, ?, 0)")
+        .run(`show:${join(tv, folder!)}`, tv, `Night Shift S0${index + 1}`);
+      const table = index === 0 ? 'my_list (user_id, item_id, added_at)' : 'reactions (user_id, item_id, value)';
+      db.prepare(`INSERT INTO ${table} VALUES ((SELECT MIN(id) FROM users), ?, 1)`).run(lastInsertRowid);
+    }
+    await app.scanner.scan();
+    const found = await json('/api/search?q=Night%20Shift');
+    const shows = found.filter((item: any) => item.kind === 'show');
+    assert.deepEqual(shows.map((s: any) => s.title), ['Night Shift']);
+    const detail = await json(`/api/items/${shows[0].id}`);
+    assert.deepEqual([detail.inList, detail.reaction], [true, 1]);
+    assert.deepEqual(detail.episodes.map((e: any) => [e.season, e.episode, e.title]), [[1, 1, 'Episode 1'], [2, 1, 'The Return']]);
+    for (const [folder] of releases) rmSync(join(tv, folder!), { recursive: true });
+    await app.scanner.scan();
+    assert.equal((await json('/api/scan')).counts.shows, 1);
+  });
+
+  test('samples and extras beside a film are skipped', async () => {
+    const folder = join(config.movieDirs[0]!, 'Big.Release.2018.1080p.HUN-GRP');
+    const clip = join(media, 'tv', 'Signal Lab', 'Season 2', 'Signal Lab S02E01 Return.mkv');
+    mkdirSync(join(folder, 'Sample'), { recursive: true });
+    mkdirSync(join(folder, 'Extras'));
+    const main = join(folder, 'big.release.2018.1080p-grp.mkv');
+    for (const path of [
+      main, join(folder, 'sample-big.release.mkv'), join(folder, 'big.release.sample.mkv'),
+      join(folder, 'grp-br-s.mkv'), join(folder, 'Sample', 'a.mkv'), join(folder, 'Extras', 'b.mkv'),
+    ]) {
+      copyFileSync(clip, path);
+    }
+    // Make the film itself much larger than the oddly named clip beside it.
+    truncateSync(main, statSync(clip).size * 40);
+    await app.scanner.scan();
+    const found = await json('/api/search?q=Big%20Release');
+    assert.deepEqual(found.map((item: any) => item.title), ['Big Release']);
+    assert.equal((await json('/api/scan')).counts.movies, 5);
+    rmSync(folder, { recursive: true });
+    await app.scanner.scan();
   });
 
   test('a missing media mount keeps the library', async () => {

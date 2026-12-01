@@ -6,7 +6,7 @@ import type { Db } from './db.ts';
 import { listLibraries } from './libraries.ts';
 import { grabFrame, probe, type SubtitleTrack } from './media.ts';
 import {
-  cleanTitle, findImdbId, parseEpisodeName, parseMovieName, parseSeasonFolder, VIDEO_EXTENSIONS,
+  cleanTitle, comparable, findImdbId, isExtraFile, isExtraFolder, parseEpisodeName, parseMovieName, parseSeasonFolder, parseShowName, VIDEO_EXTENSIONS,
 } from './names.ts';
 import { parseNfo, type Nfo } from './nfo.ts';
 import { SUBTITLE_EXTENSIONS } from './subtitles.ts';
@@ -20,8 +20,9 @@ export interface ScanStatus {
   problems: string[];
 }
 
-const SKIP_FOLDERS = /^(?:extras?|featurettes|trailers?|samples?|behind the scenes|deleted scenes|interviews|@eadir|lost\+found)$/i;
-const SKIP_FILES = /(?:^|[\s._-])(?:sample|trailer)$/i;
+/** Beside a film, a much smaller second video is an extra rather than another film. */
+const EXTRA_SHARE = 0.05;
+const EXTRA_BYTES = 250_000_000;
 
 interface Folder {
   path: string;
@@ -44,7 +45,7 @@ async function walk(root: string, problems: string[]): Promise<Folder[]> {
     const files: string[] = [];
     for (const entry of entries) {
       if (entry.name.startsWith('.')) continue;
-      if (entry.isDirectory() && !SKIP_FOLDERS.test(entry.name)) queue.push(join(path, entry.name));
+      if (entry.isDirectory() && !isExtraFolder(entry.name)) queue.push(join(path, entry.name));
       else if (entry.isFile()) files.push(entry.name);
     }
     folders.push({ path, files: files.sort() });
@@ -53,8 +54,24 @@ async function walk(root: string, problems: string[]): Promise<Folder[]> {
 }
 
 const isVideo = (file: string) =>
-  VIDEO_EXTENSIONS.has(extname(file).toLowerCase()) &&
-  !SKIP_FILES.test(basename(file, extname(file)));
+  VIDEO_EXTENSIONS.has(extname(file).toLowerCase()) && !isExtraFile(basename(file, extname(file)));
+
+/**
+ * Removes small videos that sit next to a film under names that give nothing away.
+ * Loose files in the library folder itself are left alone, as are small films of similar size.
+ */
+async function dropSmallExtras(root: string, folders: Folder[]): Promise<void> {
+  for (const folder of folders) {
+    const videos = folder.files.filter(isVideo);
+    if (folder.path === root || videos.length < 2) continue;
+    const sizes = await Promise.all(
+      videos.map(async (file) => (await stat(join(folder.path, file)).catch(() => null))?.size ?? 0),
+    );
+    const largest = Math.max(...sizes);
+    const extras = new Set(videos.filter((_, i) => sizes[i]! < largest * EXTRA_SHARE && sizes[i]! < EXTRA_BYTES));
+    folder.files = folder.files.filter((file) => !extras.has(file));
+  }
+}
 
 function findFile(folder: Folder | undefined, names: string[]): string | null {
   if (!folder) return null;
@@ -192,6 +209,7 @@ export class Scanner {
     const problemsBefore = this.status.problems.length;
     const folders = await walk(root, this.status.problems);
     const complete = this.status.problems.length === problemsBefore;
+    if (kind === 'movie') await dropSmallExtras(root, folders);
     const byPath = new Map(folders.map((folder) => [folder.path, folder]));
     const jobs: FileJob[] = folders.flatMap((folder) =>
       folder.files.filter(isVideo).map((file) => ({ folder, file, path: join(folder.path, file) })),
@@ -264,12 +282,20 @@ export class Scanner {
     if (!parsed) throw new Error('No season and episode number in the name (expected e.g. S01E02).');
 
     // The show is the first folder below the library; loose files name it themselves.
-    const showFolderName = parts[0] && parseSeasonFolder(parts[0]) === null ? parts[0] : null;
-    const looseName = cleanTitle(stem.split(/s\d{1,2}[\s._-]*e\d|\d{1,2}x\d{2}/i)[0] ?? '');
-    const name = parseMovieName(showFolderName ?? (looseName || 'Unknown show'));
+    // Only "Season 1" and the like; a show may well be called "24".
+    const plainSeason =
+      parts[0] &&
+      /^(?:specials|(?:season|series|sezon(?:ul)?|s|[ée]vad)[\s._-]*\d{1,2}|\d{1,2}[\s._-]*[ée]vad)$/i.test(parts[0]);
+    const showFolderName = parts[0] && !plainSeason ? parts[0] : null;
+    const looseName = cleanTitle(stem.split(/s\d{1,2}[\s._-]*e\d|\d{1,2}x\d{2}|\d{1,2}[\s._-]*[ée]vad/i)[0] ?? '');
+    const name = parseShowName(showFolderName ?? (looseName || 'Unknown show'));
     const showPath = showFolderName ? join(root, showFolderName) : null;
     const showFolder = showPath ? folders.get(showPath) : undefined;
-    const key = `show:${showPath ?? `${root}:${name.title.toLowerCase()}`}`;
+    // Folders for different seasons of one show share a name, and so one entry.
+    const key = `show:${root}:${comparable(name.title)}:${name.year ?? ''}`;
+    // An entry made by an earlier version moves to the new key.
+    const earlierKey = `show:${showPath ?? `${root}:${name.title.toLowerCase()}`}`;
+    this.#db.prepare('UPDATE OR IGNORE items SET key = ? WHERE key = ?').run(key, earlierKey);
     const nfo = await readNfo(showFolder, ['tvshow']);
 
     const imdbId = nfo.imdbId ?? findImdbId(showFolderName ?? '');
@@ -297,6 +323,7 @@ export class Scanner {
     this.#applyLocal(key, nfo, name, imdbId, findFile(showFolder, ['poster', 'folder', 'cover']),
       findFile(showFolder, ['fanart', 'backdrop']));
     const show = this.#db.prepare('SELECT id FROM items WHERE key = ?').get(key) as { id: number };
+    this.#mergeShow(earlierKey, show.id);
 
     const episodeNfo = await readNfo(job.folder, [stem]);
     const still = findFile(job.folder, [`${stem}-thumb`, stem]);
@@ -321,6 +348,26 @@ export class Scanner {
       .run(show.id, show.id);
   }
 
+  /** Keeps list and rating marks when several earlier entries turn out to be one show. */
+  #mergeShow(earlierKey: string, showId: number): void {
+    const earlier = this.#db.prepare('SELECT id FROM items WHERE key = ? AND id != ?').get(earlierKey, showId) as
+      | { id: number }
+      | undefined;
+    if (!earlier) return;
+    this.#db
+      .prepare(
+        `INSERT OR IGNORE INTO my_list (user_id, item_id, added_at)
+         SELECT user_id, ?, added_at FROM my_list WHERE item_id = ?`,
+      )
+      .run(showId, earlier.id);
+    this.#db
+      .prepare(
+        `INSERT OR IGNORE INTO reactions (user_id, item_id, value)
+         SELECT user_id, ?, value FROM reactions WHERE item_id = ?`,
+      )
+      .run(showId, earlier.id);
+  }
+
   /**
    * Applies what the media folder says about a known title. Details from TMDB stay unless
    * an .nfo file provides them, and nothing overrides a match chosen by hand.
@@ -340,8 +387,11 @@ export class Scanner {
            year = COALESCE(:year, CASE WHEN tmdb_id IS NULL THEN :fileYear ELSE year END),
            overview = COALESCE(:overview, overview), genres = COALESCE(:genres, genres), rating = COALESCE(:rating, rating),
            poster = COALESCE(:poster, poster), backdrop = COALESCE(:backdrop, backdrop),
-           -- A newly supplied ID means the title has to be looked up again.
-           tmdb_checked = CASE WHEN :imdbId IS NOT NULL AND :imdbId IS NOT imdb_id THEN 0 ELSE tmdb_checked END,
+           -- A newly supplied ID, or a better reading of the name, means looking it up again.
+           tmdb_checked = CASE
+             WHEN :imdbId IS NOT NULL AND :imdbId IS NOT imdb_id THEN 0
+             WHEN tmdb_id IS NULL AND :title IS NULL AND lower(title) IS NOT lower(:fileTitle) THEN 0
+             ELSE tmdb_checked END,
            tmdb_id = CASE WHEN :imdbId IS NOT NULL AND :imdbId IS NOT imdb_id THEN NULL ELSE tmdb_id END,
            imdb_id = COALESCE(:imdbId, imdb_id), nfo_fields = :supplied
          WHERE key = :key AND manual_match = 0`,
@@ -380,7 +430,9 @@ export class Scanner {
     if (existing?.signature === signature) {
       const embedded = (JSON.parse(existing.subtitles) as SubtitleTrack[]).filter((t) => t.stream !== undefined);
       const tracks = [...subtitles, ...embedded].map((track, id) => ({ ...track, id }));
-      this.#db.prepare('UPDATE items SET subtitles = ? WHERE id = ?').run(JSON.stringify(tracks), existing.id);
+      this.#db
+        .prepare('UPDATE items SET subtitles = ?, parent_id = ?, season = ?, episode = ? WHERE id = ?')
+        .run(JSON.stringify(tracks), item.parentId, item.season, item.episode, existing.id);
       this.#applyLocal(key, item.nfo, item, item.imdbId, item.poster, item.backdrop);
       return;
     }
@@ -400,7 +452,8 @@ export class Scanner {
            duration = excluded.duration, container = excluded.container,
            video_codec = excluded.video_codec, pixel_format = excluded.pixel_format,
            width = excluded.width, height = excluded.height, audio = excluded.audio,
-           subtitles = excluded.subtitles, signature = excluded.signature, chapters = excluded.chapters, hdr = excluded.hdr`,
+           subtitles = excluded.subtitles, signature = excluded.signature, chapters = excluded.chapters, hdr = excluded.hdr, parent_id = excluded.parent_id,
+           season = excluded.season, episode = excluded.episode`,
       )
       .run(
         item.kind, key, item.root, job.path, item.parentId, item.season, item.episode,

@@ -18,7 +18,7 @@ import { describeTracks, type TrackInfo } from './tracks.ts';
 const APPLICATION_KEY = '';
 
 const HOSTS = ['api.opensubtitles.com', 'vip-api.opensubtitles.com'];
-const AGENT = 'Cincinnemi v0.3.0';
+const AGENT = 'Cincinnemi v0.3.1';
 const SEARCH_AGAIN_MS = 7 * 86_400_000;
 const MAX_BYTES = 5 * 1024 * 1024;
 /** Downloaded tracks are numbered from here, apart from the tracks found by scanning. */

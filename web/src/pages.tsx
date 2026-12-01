@@ -183,6 +183,8 @@ export function TitlePage({ id, admin, downloads }: { id: string; admin: boolean
   const seasons = [...new Set(episodes.map((e) => e.season!))].sort((a, b) => (a || 999) - (b || 999));
   const selected = season !== null && seasons.includes(season) ? season : (data.upNext?.season ?? seasons[0]);
   const watched = data.kind === 'show' ? episodes.every((e) => e.watched) : data.watched;
+  const about = data.seasons?.find((s) => s.season === selected);
+  const seasonName = (number: number) => number === 0 ? t('Specials') : t('Season {n}', { n: number });
   const target = data.kind === 'show' ? data.upNext : data;
 
   const mark = (itemId: number, value: boolean) =>
@@ -283,10 +285,19 @@ export function TitlePage({ id, admin, downloads }: { id: string; admin: boolean
           <div className="tabs">
             {seasons.map((number) => (
               <button key={number} aria-pressed={number === selected} onClick={() => setSeason(number)}>
-                {number === 0 ? t('Specials') : t('Season {n}', { n: number })}
+                {seasonName(number)}
               </button>
             ))}
           </div>
+          {about && (about.poster || about.overview) && (
+            <div className="season">
+              {about.poster && <img src={about.poster} alt="" />}
+              <div>
+                <h2>{about.name ?? seasonName(about.season)}</h2>
+                {about.overview && <p>{about.overview}</p>}
+              </div>
+            </div>
+          )}
           <ol>
             {episodes
               .filter((e) => e.season === selected)

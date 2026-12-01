@@ -151,6 +151,21 @@ export const MIGRATIONS = [
   -- Read every video again, to learn which ones are HDR.
   UPDATE items SET signature = NULL;
   `,
+  `
+  CREATE TABLE seasons (
+    show_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    season INTEGER NOT NULL,
+    -- Empty for the server's description language.
+    language TEXT NOT NULL,
+    name TEXT,
+    overview TEXT,
+    poster TEXT,
+    PRIMARY KEY (show_id, season, language)
+  );
+  -- Names are read and matched better now, so look up again whatever was not chosen by hand.
+  UPDATE items SET tmdb_checked = 0, tmdb_id = NULL WHERE manual_match = 0;
+  DELETE FROM translations;
+  `,
 ];
 
 export function openDatabase(dataDir: string): Db {

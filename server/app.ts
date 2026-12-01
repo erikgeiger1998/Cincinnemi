@@ -171,6 +171,7 @@ export async function createApp(
       ...toCard(item),
       ...extras,
       episodes: library.episodes(user.id, item.id).map(toCard),
+      seasons: library.seasons(user.id, item.id),
       upNext: next ? toCard(next) : null,
     });
   });
@@ -185,6 +186,12 @@ export async function createApp(
   signedIn('POST', /^\/api\/items\/(\d+)\/hide$/, ({ res, params }, user) => {
     library.hideFromContinue(user.id, findItem(user, params[0]));
     sendJson(res, 200, { ok: true });
+  });
+
+  signedIn('GET', /^\/api\/images\/(\d+)\/season-(\d+)$/, async ({ req, res, params }, user) => {
+    const path = library.seasonPoster(user.id, Number(params[0]), Number(params[1]));
+    if (!path || !contentType(path).startsWith('image/')) throw new HttpError(404, 'No artwork.');
+    await sendFile(req, res, path, { 'Cache-Control': 'private, max-age=604800' });
   });
 
   signedIn('GET', /^\/api\/images\/(\d+)\/(poster|backdrop|logo)$/, async ({ req, res, params }, user) => {
