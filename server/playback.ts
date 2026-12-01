@@ -5,7 +5,7 @@ import { extname, join } from 'node:path';
 import type { Config } from './config.ts';
 import { deviceArgs, encoderOrder, videoArgs, type Encoder, type Hardware } from './hardware.ts';
 import { HttpError } from './http.ts';
-import { inputArgs, run, type AudioTrack } from './media.ts';
+import { behindServer, inputArgs, run, type AudioTrack } from './media.ts';
 
 export interface Playable {
   id: number;
@@ -93,8 +93,9 @@ export function hlsArgs(options: {
   const fragmented = copyVideo && item.videoCodec === 'hevc';
   return [
     '-hide_banner', '-loglevel', 'error', '-nostdin',
-    // Convert faster than real time without filling the disk with the whole film at once.
-    '-readrate', '4',
+    // Convert faster than real time without filling the disk with the whole film at once, and
+    // without reading the file from the network at full speed for everyone who starts together.
+    '-readrate', '2',
     ...(copyVideo ? [] : deviceArgs(encoder, device)),
     ...seekArgs(start, copyVideo),
     ...inputArgs(item.path),
@@ -271,6 +272,7 @@ export class Transcoder {
           item, start: position, audioIndex, copyVideo, output: dir, encoder, device: this.#config.vaapiDevice,
         });
         const child = spawn(this.#config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+        behindServer(child);
         const session: Session = {
           id, userId, itemId: item.id, dir, process: child, lastUsed: Date.now(), failed: null,
           convertsVideo: !copyVideo, start, viewer: 0, suspended: false,

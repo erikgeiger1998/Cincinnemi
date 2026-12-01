@@ -8,6 +8,9 @@ User=cincinnemi
 Group=cincinnemi
 WorkingDirectory=/opt/cincinnemi
 EnvironmentFile=/etc/cincinnemi.env
+# Reading many files at once from a network share must not leave the server without
+# helpers to answer with; Node has only four by default.
+Environment=UV_THREADPOOL_SIZE=32
 ExecStart=/opt/cincinnemi-node/bin/node server/main.ts
 Restart=on-failure
 RestartSec=5

@@ -217,6 +217,12 @@ describe('profiles, libraries, settings and many viewers', () => {
     const light = await movie('Shared Film');
     const started: [Browser, any][] = [];
     for (const who of [admin, viewers[0]!]) started.push([who, await who.json(`/api/play/${heavy.id}`, {})]);
+    // Conversions run behind the server, so that it can always answer.
+    const converters = execFileSync('pgrep', ['-P', String(process.pid), 'ffmpeg']).toString().trim().split('\n');
+    assert.equal(converters.length, 2);
+    for (const pid of converters) {
+      assert.ok(Number(execFileSync('ps', ['-o', 'ni=', '-p', pid]).toString()) >= 10, `ffmpeg ${pid} is behind`);
+    }
     assert.equal(await viewers[1]!.status(`/api/play/${heavy.id}`, {}), 503);
     started.push([viewers[1]!, await viewers[1]!.json(`/api/play/${light.id}`, {})]);
     await admin.json('/api/settings', { maxStreams: 3 }, 'PATCH');

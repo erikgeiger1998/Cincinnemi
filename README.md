@@ -449,6 +449,7 @@ journalctl -u cincinnemi -f
 | No covers or categories | Add a TMDB key under **Settings → Server**, then scan. |
 | A film is matched wrongly | Open its page and paste the correct IMDb ID. |
 | Playback stutters | "Converting video" in the player means the processor is doing the heavy work. Set up graphics card acceleration, or try a browser that supports HEVC. |
+| Players freeze and the server cannot be reached for a few seconds when several people watch | The log then says "The server could not answer". Converting video on the processor is too much for the container: give it more cores, turn on graphics card acceleration under **Settings → Server**, and keep **Videos converted at once** to what the processor can do. Conversions run behind the server, so ten people playing files directly or with only a change of container need little. |
 | No wide artwork or trailer | Add a TMDB key and press **Refresh info** under **Settings → Libraries**. |
 | Subtitle letters look wrong | Change the encoding under **Settings → Server**. |
 | The server does not start | Read the log. A common cause is that the port is already in use. |

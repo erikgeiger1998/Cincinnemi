@@ -1,7 +1,28 @@
-import { execFile } from 'node:child_process';
+import { execFile, type ChildProcess, type ExecFileOptionsWithStringEncoding } from 'node:child_process';
+import { setPriority } from 'node:os';
 import { promisify } from 'node:util';
 
-export const run = promisify(execFile);
+const execFileAsync = promisify(execFile);
+
+/**
+ * Lets the server answer first. FFmpeg can use every core, and when it does the server
+ * itself gets too little time to answer, which the viewers see as a frozen player and a
+ * server that cannot be reached. At a lower priority, conversions take what is left over.
+ */
+export function behindServer(child: ChildProcess, niceness = 10): void {
+  try {
+    if (child.pid !== undefined) setPriority(child.pid, niceness);
+  } catch {
+    // Lower priority is a courtesy; the conversion works without it.
+  }
+}
+
+/** Runs a program to the end and returns its output, behind the server. */
+export function run(file: string, args: readonly string[], options: Omit<ExecFileOptionsWithStringEncoding, 'encoding'> = {}) {
+  const call = execFileAsync(file, args, { ...options, encoding: 'utf8' });
+  behindServer(call.child);
+  return call;
+}
 
 export interface AudioTrack {
   /** Position among the audio streams, as used by ffmpeg's 0:a:N. */

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { createApp } from './app.ts';
 import { endUserSessions, hashPassword } from './auth.ts';
 import { forgetUserDevices } from './users.ts';
@@ -39,6 +40,22 @@ const app = await createApp(db, config);
 // Background work reports its own errors. Anything that still escapes is logged, and the
 // people who are watching are not cut off.
 process.on('unhandledRejection', (error) => console.error('Unexpected error:', error));
+
+// When the server cannot answer for a while, people see frozen players and "not reachable".
+// Saying so in the log shows when it happens, and the usual cause is a busy processor.
+const lag = monitorEventLoopDelay({ resolution: 50 });
+lag.enable();
+setInterval(() => {
+  const seconds = lag.max / 1e9;
+  lag.reset();
+  if (seconds >= 1) {
+    console.warn(
+      `The server could not answer for ${seconds.toFixed(1)} seconds. If this happens while several ` +
+        'people watch, the processor is overloaded: use graphics card acceleration (Settings → Server) ' +
+        'or lower the number of videos converted at once.',
+    );
+  }
+}, 10_000).unref();
 
 app.server.once('error', (error: NodeJS.ErrnoException) => {
   console.error(

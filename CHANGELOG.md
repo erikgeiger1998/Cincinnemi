@@ -12,6 +12,10 @@ Added
 - Search ignores accents, so "miutan" finds "Miután"
 
 Fixed
+- The server no longer freezes for a few seconds when several people watch at once:
+  conversions and file checks now run behind the server, files are read from a network share
+  at half the speed they were, the server has more helpers for reading files, and a long stall
+  is written to the log
 - Subtitles are much larger and sit a little higher, and move up out of the way of the player
   controls, on the web, on televisions and in the apps
 - In the phone, tablet and Google TV apps, the name and profile picture stay at the top
