@@ -1,31 +1,106 @@
 # Cincinnemi
 
-A self-hosted streaming server for your own movies and TV shows, with a cinematic web
-interface for desktop and phone.
+A self-hosted media server for your own movies and TV shows. It runs on your hardware,
+reads your video folders and gives everyone in your home a modern streaming interface in
+the browser, on desktop and phone.
 
-> Early version (0.1). Expect rough edges.
+Current version: 0.2. The project is young, so please report problems you find.
 
-## What it does
+## Contents
 
-- Scans movie and TV folders, including `.nfo` files and local artwork
-- Optional posters and descriptions from TMDB
-- Home screen with featured titles, continue watching and genre rows
-- Search, movie pages, seasons and episodes
-- Plays files directly when the browser can; otherwise converts only what is needed
-- Resume, next-episode autoplay, audio track choice, text subtitles
-- Separate accounts with their own watch history
-- No third-party packages in the running server
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [First steps](#first-steps)
+- [Organising your files](#organising-your-files)
+- [Using Cincinnemi](#using-cincinnemi)
+- [Configuration](#configuration)
+- [Updating and backups](#updating-and-backups)
+- [Troubleshooting](#troubleshooting)
+- [Security](#security)
+- [Limitations](#limitations)
+- [Development](#development)
 
-## Not yet
+## Features
 
-- Hardware accelerated conversion (conversion runs on the processor)
-- HDR to SDR tone mapping, so converted HDR video looks washed out
-- Picture-based subtitles (PGS, VobSub)
-- Manual correction of wrong matches
-- TV, Android and iOS apps, music, live TV
-- Docker image
+**Browsing**
+- Featured titles, continue watching, new additions, popular titles and highly rated ones
+- A row for every category in your library, on the home page and the movie and show pages
+- My list, ratings, "Because you watched" suggestions and similar titles
+- Search by title, category, actor or director
 
-## Try it on your computer
+**Watching**
+- Plays files directly when the browser can, and converts only what is needed
+- Resumes where each person stopped, on any device
+- Next episode autoplay, and skip buttons for intros and credits marked in chapters
+- Audio track and subtitle choice, playback speed, picture in picture
+- Several people can watch at the same time, including the same title
+
+**People**
+- Profiles with their own picture, history, list and playback choices
+- A "Who's watching?" screen for shared devices
+- Interface in English, Hungarian and Romanian, with official titles and descriptions in
+  each profile's language
+
+**Library**
+- Reads movie and TV folders, `.nfo` files and local artwork
+- Fetches covers, descriptions, cast and episode details from TMDB
+- Asks for an IMDb ID when a title cannot be found, and lets you correct wrong matches
+- Downloads missing subtitles from OpenSubtitles with each person's own account
+- Folders, people and server settings are managed in the app
+
+The running server uses no third-party packages.
+
+## Requirements
+
+- A Linux server, virtual machine or container. The install script targets **Debian 13**.
+- 2 processor cores and 2 GB of memory for direct playback. Converting video needs much
+  more processor power; 4 cores or more are recommended.
+- A few gigabytes of free disk space per simultaneous converted stream.
+- A modern browser: Chrome, Edge, Firefox or Safari.
+
+The script installs FFmpeg and Node.js 24 for you.
+
+## Installation
+
+### On a Debian 13 server
+
+Run as `root`:
+
+```bash
+apt-get update && apt-get install -y git
+```
+
+```bash
+git clone https://github.com/erikgeiger1998/cincinnemi.git /root/cincinnemi
+```
+
+```bash
+bash /root/cincinnemi/deploy/install.sh
+```
+
+Set your video folders:
+
+```bash
+nano /etc/cincinnemi.env
+```
+
+```bash
+systemctl restart cincinnemi
+```
+
+Read the setup code:
+
+```bash
+journalctl -u cincinnemi | grep 'setup code' | tail -n 1
+```
+
+### On Proxmox VE
+
+Follow the [Proxmox guide](docs/proxmox.md). It covers creating the container, sharing
+your media read-only, installing, and publishing the server on your own domain.
+
+### On your computer, to try it out
 
 You need Node.js 24 or newer and FFmpeg.
 
@@ -38,11 +113,7 @@ cd cincinnemi
 ```
 
 ```bash
-npm ci
-```
-
-```bash
-npm run build
+npm ci && npm run build
 ```
 
 ```bash
@@ -55,42 +126,174 @@ CINCINNEMI_HOST=127.0.0.1 CINCINNEMI_MOVIES=demo-media/movies CINCINNEMI_SHOWS=d
 
 Open <http://127.0.0.1:8484> and enter the setup code printed in the terminal.
 
-## Install on a server
+## First steps
 
-See [Installing on Proxmox VE](docs/proxmox.md). The install script targets Debian 13.
-All settings are described in [the example file](deploy/cincinnemi.env.example).
+1. Open `http://<server-address>:8484` from your home network.
+2. Enter the setup code and create the administrator account. Do this before the server
+   is reachable from the internet.
+3. Under **Settings → Libraries**, check your folders or add them with **Add library**.
+4. Under **Settings → Server**, add a [TMDB API key](https://www.themoviedb.org/settings/api)
+   for covers and descriptions. It is free for non-commercial use.
+5. Under **Settings → People**, create a profile for everyone who will watch.
 
-## Naming your files
+## Organising your files
 
 ```
-movies/Film Name (2019)/Film Name (2019).mkv
-movies/Film Name (2019)/Film Name (2019).en.srt
-movies/Film Name (2019)/poster.jpg
-tv/Show Name/Season 1/Show Name S01E01 Episode Title.mkv
+movies/
+  Film Name (2019)/
+    Film Name (2019).mkv
+    Film Name (2019).en.srt
+    poster.jpg
+tv/
+  Show Name/
+    Season 1/
+      Show Name S01E01 Episode Title.mkv
 ```
 
-Artwork may be called `poster`, `folder`, `cover`, `fanart` or `backdrop` (JPG, PNG or
-WebP). Symbolic links are ignored.
+- Release-style names such as `Film.Name.2019.1080p.mkv` are understood too.
+- Including the year gives much better matches.
+- Artwork may be named `poster`, `folder`, `cover`, `fanart` or `backdrop`, as JPG, PNG
+  or WebP.
+- An IMDb ID in a name, such as `Film Name (2019) {imdb-tt0000000}`, is used directly.
+- Symbolic links are ignored.
 
-## How playback works
+## Using Cincinnemi
+
+### Libraries and details
+
+Scans run at startup, at a set interval and when you press **Scan**. With a TMDB key,
+new titles receive their covers and descriptions during the scan. Titles that are not
+found appear under **Settings → Libraries**, where you paste their IMDb ID. The same box
+on a title's page fixes a wrong match. Text from `.nfo` files takes priority.
+
+**Refresh info** looks everything up again and keeps the matches you chose yourself.
+Removing a library deletes its watch history; your files are never changed.
+
+Categories come from TMDB or `.nfo` files.
+
+### Profiles
+
+Each profile signs in with a username and password once on a device. Afterwards it can be
+chosen with one click on the "Who's watching?" screen. Administrator profiles always ask
+for the password. **Manage this device** removes remembered profiles.
+
+Under **Settings → My profile**, each person picks a picture, app language, preferred
+audio and subtitle languages, and autoplay.
+
+### Subtitles
+
+Subtitles beside a video and text subtitles inside it are listed in the player.
+
+To download missing ones, each person connects an OpenSubtitles account under
+**Settings → My profile** and picks languages. They are fetched when playback starts,
+count against that account's daily limit and are shown only to that person. Passwords are
+stored encrypted, with the key kept in the data folder.
+
+The application needs one OpenSubtitles API key.
+[OpenSubtitles issues one per application](https://opensubtitles.stoplight.io/docs/opensubtitles-api/f43c0749230b3-terms-of-use-for-integrators),
+to its developer: it belongs in `APPLICATION_KEY` in `server/opensubtitles.ts`. If you
+run your own fork, set `CINCINNEMI_OPENSUBTITLES_KEY` with your own application's key.
+Without a key, the download features stay off.
+
+### Skip intro and credits
+
+The buttons appear when a video has chapters named like "Intro", "Opening" or "End
+Credits". Files without such chapters play as usual.
+
+### How playback works
 
 | Your file | What the server does | Processor load |
 | --- | --- | --- |
 | MP4 with H.264 and AAC | Sends it as it is | Minimal |
-| H.264 in MKV, or with AC3 or DTS sound | Repackages video, converts audio | Low |
+| H.264 in MKV, or with AC3, EAC3 or DTS sound | Repackages video, converts audio | Low |
 | Other video formats | Converts video to H.264, up to 1080p | High |
 
-HEVC and AV1 are sent without video conversion when the viewer's browser supports them.
+HEVC and AV1 are sent without video conversion when the browser supports them. Choosing a
+different audio track also uses the server. Converted video is kept only for a few
+minutes around each viewer.
+
+## Configuration
+
+Settings live in `/etc/cincinnemi.env`. Restart the service after editing. Values saved
+in the app under **Settings** take priority over this file.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `CINCINNEMI_MOVIES` | none | Movie folders added on first start, separated by `:` |
+| `CINCINNEMI_SHOWS` | none | TV show folders added on first start |
+| `CINCINNEMI_MEDIA_ROOTS` | `/mnt:/media:/srv` | Folders libraries may be chosen from |
+| `CINCINNEMI_DATA_DIR` | `data` | Database, artwork and temporary files |
+| `CINCINNEMI_HOST` | `0.0.0.0` | Address to listen on |
+| `CINCINNEMI_PORT` | `8484` | Port to listen on |
+| `CINCINNEMI_TRUST_PROXY` | `0` | Set to `1` behind your own reverse proxy |
+| `CINCINNEMI_SECURE_COOKIES` | `auto` | `auto`, `always` or `never` |
+| `CINCINNEMI_TMDB_KEY` | none | TMDB API key or read token |
+| `CINCINNEMI_TMDB_LANGUAGE` | `en-US` | Default language of descriptions |
+| `CINCINNEMI_SUBTITLE_ENCODING` | `windows-1252` | For subtitle files that are not UTF-8; use `windows-1250` for Central European languages |
+| `CINCINNEMI_MAX_TRANSCODES` | `2` | Videos converted at once |
+| `CINCINNEMI_MAX_STREAMS` | `10` | All converted streams at once |
+| `CINCINNEMI_SCAN_INTERVAL_MINUTES` | `60` | `0` turns automatic scans off |
+| `CINCINNEMI_OPENSUBTITLES_KEY` | none | Overrides the application key |
+
+## Updating and backups
+
+```bash
+git -C /root/cincinnemi pull
+```
+
+```bash
+bash /root/cincinnemi/deploy/install.sh
+```
+
+Settings, accounts and watch history are kept. Before updating, the script copies the
+database to `/var/lib/cincinnemi/backups` and keeps the last five copies.
+
+For your own backups, stop the service and copy `/var/lib/cincinnemi/cincinnemi.db*`,
+`/var/lib/cincinnemi/secret.key` and `/etc/cincinnemi.env`.
+
+## Troubleshooting
+
+Follow the server log:
+
+```bash
+journalctl -u cincinnemi -f
+```
+
+| Problem | What to check |
+| --- | --- |
+| No videos appear | The service user must be able to read them: `runuser -u cincinnemi -- ls /your/folder`. Look at the scan problems under **Settings → Libraries**. |
+| No covers or categories | Add a TMDB key under **Settings → Server**, then scan. |
+| A film is matched wrongly | Open its page and paste the correct IMDb ID. |
+| Playback stutters | The player says "Converting video" when the processor is doing the heavy work. Try another browser, especially for HEVC and 4K files. |
+| Subtitle letters look wrong | Change the encoding under **Settings → Server**. |
+| The server does not start | Read the log. A common cause is that the port is already in use. |
+
+Forgotten password:
+
+```bash
+cd /opt/cincinnemi && runuser -u cincinnemi -- env CINCINNEMI_DATA_DIR=/var/lib/cincinnemi /opt/cincinnemi-node/bin/node server/main.ts reset-password <username>
+```
 
 ## Security
 
 - The first account requires a one-time code from the server log
-- Passwords are hashed with scrypt; sign-in attempts are rate limited
+- Passwords are hashed with scrypt, and sign-in attempts are rate limited
 - Every title, image, subtitle and stream requires a signed-in session
-- Media folders are only read
+- Administrator profiles always require a password
+- Libraries can only be chosen inside the configured media folders
+- Media files are only read
 
-Always use HTTPS through a reverse proxy when reachable from the internet. This project
-has not had an independent security audit.
+When the server is reachable from the internet, always use HTTPS through a reverse proxy
+and do not forward port 8484 directly. The project has not had an independent security
+audit.
+
+## Limitations
+
+- No hardware accelerated conversion yet: conversion runs on the processor
+- No HDR to SDR tone mapping, so converted HDR video looks washed out
+- Picture-based subtitles (PGS, VobSub) are not shown
+- No TV, Android or iOS apps, music, live TV, downloads or parental controls
+- No Docker image
 
 ## Development
 
@@ -104,14 +307,21 @@ npm run dev
 npm run dev:web
 ```
 
-Before sending a change:
+Before sending a change, run the type check, tests and build:
 
 ```bash
 npm run check
 ```
 
-`server/` is TypeScript that Node runs directly, `web/` is React, and tests in `test/`
-generate their own video files.
+| Folder | Contents |
+| --- | --- |
+| `server/` | TypeScript that Node.js runs directly: scanning, accounts, playback, metadata |
+| `web/` | The React interface. Translations are in `web/src/translations.ts` |
+| `test/` | Tests that generate their own video files |
+| `deploy/` | Install script, service definition and example settings |
+
+To add a language, add its column in `web/src/translations.ts`, list it in
+`web/src/i18n.ts` and in `APP_LANGUAGES` in `server/languages.ts`.
 
 ## Legal
 
@@ -129,6 +339,8 @@ TMDB lookups are optional and each installation uses its own API key. Commercial
 requires a separate agreement with TMDB, see its
 [API terms](https://www.themoviedb.org/api-terms-of-use). The TMDB logo belongs to TMDB
 and is not covered by this project's license.
+
+Subtitles provided by [OpenSubtitles.com](https://opensubtitles.com).
 
 ## License
 

@@ -2,82 +2,58 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join, resolve, sep } from 'node:path';
-import {
-  createSession, endSession, endUserSessions, hashPassword, RateLimiter, safeEqual, SESSION_DAYS,
-  sessionUser, validateCredentials, validatePassword, verifyPassword, type User,
-} from './auth.ts';
+import { accountRoutes } from './accounts.ts';
+import { adminRoutes } from './admin.ts';
+import { RateLimiter } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
-import { contentType, HttpError, parseCookies, readJson, sendFile, sendJson } from './http.ts';
+import { contentType, HttpError, readJson, sendFile, sendJson } from './http.ts';
+import { languageKey } from './languages.ts';
+import { seedLibraries } from './libraries.ts';
 import { audioTracks, Library, subtitleTracks, toCard, type ItemRow } from './library.ts';
-import { inputArgs, run } from './media.ts';
-import { HLS_FILE, planPlayback, Transcoder, type Playable } from './playback.ts';
+import { inputArgs, run, type Marker } from './media.ts';
+import { findImdbId } from './names.ts';
+import { SubtitleService } from './opensubtitles.ts';
+import { HLS_FILE, planPlayback, Transcoder, type Playable, type Window } from './playback.ts';
+import { createRouter } from './router.ts';
 import { Scanner } from './scanner.ts';
+import { applyStoredSettings } from './settings.ts';
 import { needsConversion, readTextSubtitle, toWebVtt } from './subtitles.ts';
+import { matchByImdb, unmatchedWhere } from './tmdb.ts';
+import { describeTracks } from './tracks.ts';
+import type { User } from './users.ts';
 
-const COOKIE = 'cincinnemi_session';
-
-interface Context {
-  req: IncomingMessage;
-  res: ServerResponse;
-  url: URL;
-  params: string[];
-}
-
-type Handler = (context: Context) => Promise<void> | void;
-type UserHandler = (context: Context, user: User) => Promise<void> | void;
-
-export async function createApp(db: Db, config: Config) {
+export async function createApp(
+  db: Db,
+  config: Config,
+  options: { window?: Window; fetch?: typeof fetch } = {},
+) {
+  applyStoredSettings(db, config);
+  seedLibraries(db, config);
   const library = new Library(db);
-  const scanner = new Scanner(db, config);
-  const transcoder = new Transcoder(config);
+  const scanner = new Scanner(db, config, options.fetch);
+  const subtitles = new SubtitleService(db, config, options.fetch);
+  const transcoder = new Transcoder(config, options.window);
   await transcoder.prepare();
   await mkdir(join(config.dataDir, 'subtitles'), { recursive: true });
+  await subtitles.prepare();
 
-  const userCount = () => (db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
-  /** Proves that whoever creates the first account can read the server's log. */
-  const setupCode = userCount() === 0 ? randomBytes(9).toString('base64url') : null;
-  // Verifying against this keeps unknown usernames as slow as known ones.
-  const decoyHash = await hashPassword(randomBytes(16).toString('hex'));
-
-  const perAddress = new RateLimiter(40, 15 * 60_000);
-  const perAccount = new RateLimiter(10, 15 * 60_000);
-
-  const clientAddress = (req: IncomingMessage) => {
-    const forwarded = config.trustProxy ? String(req.headers['x-forwarded-for'] ?? '') : '';
-    // The last entry is the one added by your own proxy; earlier ones can be forged.
-    return forwarded.split(',').at(-1)!.trim() || req.socket.remoteAddress || 'unknown';
+  let scanTimer: NodeJS.Timeout | undefined;
+  let started = false;
+  const reschedule = () => {
+    clearInterval(scanTimer);
+    if (!started || !config.scanIntervalMinutes) return;
+    scanTimer = setInterval(() => void scanner.scan(), config.scanIntervalMinutes * 60_000);
+    scanTimer.unref();
   };
 
-  const isHttps = (req: IncomingMessage) =>
-    config.trustProxy && String(req.headers['x-forwarded-proto'] ?? '').split(',')[0]!.trim() === 'https';
-
-  const cookie = (req: IncomingMessage, value: string, maxAge: number) => {
-    const secure = config.secureCookies === 'always' || (config.secureCookies === 'auto' && isHttps(req));
-    return `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
-  };
-
-  const signIn = (req: IncomingMessage, res: ServerResponse, userId: number) => {
-    res.setHeader('Set-Cookie', cookie(req, createSession(db, userId), SESSION_DAYS * 86_400));
-    sendJson(res, 200, { ok: true });
-  };
-
-  const token = (req: IncomingMessage) => parseCookies(req.headers.cookie)[COOKIE];
-
-  const routes: { method: string; pattern: RegExp; handler: Handler }[] = [];
-  const open = (method: string, pattern: RegExp, handler: Handler) =>
-    routes.push({ method, pattern, handler });
-  const signedIn = (method: string, pattern: RegExp, handler: UserHandler) =>
-    open(method, pattern, (context) => {
-      const user = sessionUser(db, token(context.req));
-      if (!user) throw new HttpError(401, 'Sign in to continue.');
-      return handler(context, user);
-    });
-  const adminOnly = (method: string, pattern: RegExp, handler: UserHandler) =>
-    signedIn(method, pattern, (context, user) => {
-      if (!user.isAdmin) throw new HttpError(403, 'Only an administrator can do that.');
-      return handler(context, user);
-    });
+  const router = createRouter(db, config);
+  const { open, signedIn, adminOnly, routes, isHttps } = router;
+  const searches = new RateLimiter(20, 10 * 60_000);
+  const { setupCode } = await accountRoutes(router, db, config, () => {
+    if (config.tmdbKey) void scanner.scan();
+  });
+  adminRoutes(router, db, config, { library, scanner, transcoder, reschedule });
 
   const findItem = (user: User, id: string | undefined): ItemRow => {
     const item = library.item(user.id, Number(id));
@@ -101,136 +77,52 @@ export async function createApp(db: Db, config: Config) {
     audio: audioTracks(item),
   });
 
-  // ---- Accounts ----
-
   open('GET', /^\/api\/health$/, ({ res }) => sendJson(res, 200, { ok: true }));
-
-  open('GET', /^\/api\/status$/, ({ req, res }) => {
-    sendJson(res, 200, {
-      setupRequired: userCount() === 0,
-      user: sessionUser(db, token(req)),
-      tmdb: Boolean(config.tmdbKey),
-    });
-  });
-
-  open('POST', /^\/api\/setup$/, async ({ req, res }) => {
-    if (userCount() > 0) throw new HttpError(409, 'This server is already set up.');
-    if (!perAddress.allow(clientAddress(req))) throw new HttpError(429, 'Too many attempts. Try again later.');
-    const { code, username, password } = await readJson(req);
-    if (!setupCode || typeof code !== 'string' || !safeEqual(code.trim(), setupCode)) {
-      throw new HttpError(403, 'That setup code is not correct. It is printed in the server log.');
-    }
-    const problem = validateCredentials(username, password);
-    if (problem) throw new HttpError(400, problem);
-    const hash = await hashPassword(password as string);
-    const result = db
-      .prepare(
-        `INSERT INTO users (username, password_hash, is_admin, created_at)
-         SELECT ?, ?, 1, ? WHERE NOT EXISTS (SELECT 1 FROM users)`,
-      )
-      .run(username as string, hash, Date.now());
-    if (!result.changes) throw new HttpError(409, 'This server is already set up.');
-    signIn(req, res, Number(result.lastInsertRowid));
-  });
-
-  open('POST', /^\/api\/login$/, async ({ req, res }) => {
-    const { username, password } = await readJson(req);
-    if (typeof username !== 'string' || typeof password !== 'string' || password.length > 200) {
-      throw new HttpError(400, 'Enter your username and password.');
-    }
-    const address = clientAddress(req);
-    const account = `${address}|${username.toLowerCase().slice(0, 64)}`;
-    if (!perAddress.allow(address) || !perAccount.allow(account)) {
-      throw new HttpError(429, 'Too many attempts. Try again in 15 minutes.');
-    }
-    const row = db.prepare('SELECT id, password_hash FROM users WHERE username = ?').get(username) as
-      | { id: number; password_hash: string }
-      | undefined;
-    const correct = await verifyPassword(password, row?.password_hash ?? decoyHash);
-    if (!row || !correct) {
-      console.warn(`Failed sign-in from ${address}`);
-      throw new HttpError(401, 'Wrong username or password.');
-    }
-    perAccount.reset(account);
-    signIn(req, res, row.id);
-  });
-
-  open('POST', /^\/api\/logout$/, async ({ req, res }) => {
-    const current = token(req);
-    const user = sessionUser(db, current);
-    if (user) await transcoder.stopUser(user.id);
-    if (current) endSession(db, current);
-    res.setHeader('Set-Cookie', cookie(req, '', 0));
-    sendJson(res, 200, { ok: true });
-  });
-
-  signedIn('POST', /^\/api\/password$/, async ({ req, res }, user) => {
-    const { current, next } = await readJson(req);
-    if (!perAccount.allow(`password|${user.id}`)) throw new HttpError(429, 'Too many attempts. Try again later.');
-    const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(user.id) as {
-      password_hash: string;
-    };
-    if (typeof current !== 'string' || !(await verifyPassword(current, row.password_hash))) {
-      throw new HttpError(403, 'Your current password is not correct.');
-    }
-    const problem = validatePassword(next);
-    if (problem) throw new HttpError(400, problem);
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await hashPassword(next as string), user.id);
-    endUserSessions(db, user.id, token(req));
-    sendJson(res, 200, { ok: true });
-  });
-
-  adminOnly('GET', /^\/api\/users$/, ({ res }) => {
-    const users = db.prepare('SELECT id, username, is_admin FROM users ORDER BY username').all() as {
-      id: number;
-      username: string;
-      is_admin: number;
-    }[];
-    sendJson(res, 200, users.map((u) => ({ id: u.id, username: u.username, isAdmin: u.is_admin === 1 })));
-  });
-
-  adminOnly('POST', /^\/api\/users$/, async ({ req, res }) => {
-    const { username, password, isAdmin } = await readJson(req);
-    const problem = validateCredentials(username, password);
-    if (problem) throw new HttpError(400, problem);
-    const hash = await hashPassword(password as string);
-    const result = db
-      .prepare(
-        `INSERT INTO users (username, password_hash, is_admin, created_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT(username) DO NOTHING`,
-      )
-      .run(username as string, hash, isAdmin === true ? 1 : 0, Date.now());
-    if (!result.changes) throw new HttpError(409, 'That username is taken.');
-    sendJson(res, 201, { ok: true });
-  });
-
-  adminOnly('DELETE', /^\/api\/users\/(\d+)$/, async ({ res, params }, user) => {
-    const id = Number(params[0]);
-    if (id === user.id) throw new HttpError(400, 'You cannot delete your own account.');
-    await transcoder.stopUser(id);
-    db.prepare('DELETE FROM users WHERE id = ?').run(id);
-    sendJson(res, 200, { ok: true });
-  });
 
   // ---- Library ----
 
-  adminOnly('GET', /^\/api\/scan$/, ({ res }) => {
-    sendJson(res, 200, {
-      ...scanner.status,
-      problems: scanner.status.problems.slice(0, 100),
-      counts: library.counts(),
-      folders: { movies: config.movieDirs, shows: config.showDirs },
-    });
+  const unmatched = () =>
+    db.prepare(`SELECT id, kind, title, year FROM items WHERE ${unmatchedWhere} ORDER BY title`).all();
+
+  signedIn('GET', /^\/api\/home$/, ({ res }, user) => {
+    sendJson(res, 200, { ...library.home(user.id), unmatched: user.isAdmin ? unmatched().length : 0 });
   });
 
-  adminOnly('POST', /^\/api\/scan$/, ({ res }) => {
-    void scanner.scan();
-    sendJson(res, 202, { ok: true });
-  });
+  adminOnly('GET', /^\/api\/unmatched$/, ({ res }) => sendJson(res, 200, unmatched()));
 
-  signedIn('GET', /^\/api\/home$/, ({ res }, user) => sendJson(res, 200, library.home(user.id)));
+  adminOnly('POST', /^\/api\/items\/(\d+)\/match$/, async ({ req, res, params }, user) => {
+    const item = findItem(user, params[0]);
+    if (item.kind === 'episode') throw new HttpError(400, 'Fix the match on the show itself.');
+    const { imdbId } = await readJson(req);
+    const id = typeof imdbId === 'string' ? findImdbId(imdbId) : null;
+    if (!id) throw new HttpError(400, 'Paste an IMDb ID like tt0099785, or the address of the IMDb page.');
+    await matchByImdb(db, config, item.id, id, options.fetch);
+    sendJson(res, 200, { ok: true });
+  });
   signedIn('GET', /^\/api\/movies$/, ({ res }, user) => sendJson(res, 200, library.list(user.id, 'movie')));
   signedIn('GET', /^\/api\/shows$/, ({ res }, user) => sendJson(res, 200, library.list(user.id, 'show')));
+
+  signedIn('GET', /^\/api\/my-list$/, ({ res }, user) => sendJson(res, 200, library.myList(user.id)));
+
+  const listable = (user: User, id: string | undefined) => {
+    const item = findItem(user, id);
+    if (item.kind === 'episode') throw new HttpError(400, 'Choose the show itself.');
+    return item;
+  };
+
+  signedIn('POST', /^\/api\/items\/(\d+)\/list$/, async ({ req, res, params }, user) => {
+    const { listed } = await readJson(req);
+    if (typeof listed !== 'boolean') throw new HttpError(400, 'Say whether it belongs in your list.');
+    library.setListed(user.id, listable(user, params[0]).id, listed);
+    sendJson(res, 200, { ok: true });
+  });
+
+  signedIn('POST', /^\/api\/items\/(\d+)\/reaction$/, async ({ req, res, params }, user) => {
+    const { value } = await readJson(req);
+    if (value !== -1 && value !== 0 && value !== 1) throw new HttpError(400, 'Invalid rating.');
+    library.setReaction(user.id, listable(user, params[0]).id, value);
+    sendJson(res, 200, { ok: true });
+  });
 
   signedIn('GET', /^\/api\/search$/, ({ res, url }, user) => {
     const text = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
@@ -239,18 +131,26 @@ export async function createApp(db: Db, config: Config) {
 
   signedIn('GET', /^\/api\/items\/(\d+)$/, ({ res, params }, user) => {
     const item = findItem(user, params[0]);
+    const people = JSON.parse(item.people ?? '{}') as { cast?: string[]; directors?: string[] };
+    const extras = {
+      cast: people.cast ?? [],
+      directors: people.directors ?? [],
+      similar: item.kind === 'episode' ? [] : library.similar(user.id, item),
+    };
     if (item.kind !== 'show') {
       sendJson(res, 200, {
         ...toCard(item),
+        ...extras,
         videoCodec: item.video_codec,
         audio: audioTracks(item).map(({ language, title, codec, channels }) => ({ language, title, codec, channels })),
-        subtitles: subtitleTracks(item).map(({ label }) => label),
+        subtitles: subtitleChoices(user, item).subtitles.map((t) => t.name),
       });
       return;
     }
     const next = library.upNext(user.id, item.id);
     sendJson(res, 200, {
       ...toCard(item),
+      ...extras,
       episodes: library.episodes(user.id, item.id).map(toCard),
       upNext: next ? toCard(next) : null,
     });
@@ -260,6 +160,11 @@ export async function createApp(db: Db, config: Config) {
     const { watched } = await readJson(req);
     if (typeof watched !== 'boolean') throw new HttpError(400, 'Say whether it was watched.');
     library.setWatched(user.id, findItem(user, params[0]).id, watched);
+    sendJson(res, 200, { ok: true });
+  });
+
+  signedIn('POST', /^\/api\/items\/(\d+)\/hide$/, ({ res, params }, user) => {
+    library.hideFromContinue(user.id, findItem(user, params[0]));
     sendJson(res, 200, { ok: true });
   });
 
@@ -273,6 +178,47 @@ export async function createApp(db: Db, config: Config) {
 
   // ---- Playback ----
 
+  /** The subtitle list for a viewer, and which track their profile asks for. */
+  function subtitleChoices(user: User, item: ItemRow) {
+    const tracks = describeTracks(
+      subtitles.tracks(user.id, item.id, subtitleTracks(item)),
+      user.preferences.appLanguage || 'en',
+    );
+    const wanted = user.preferences.subtitleLanguage;
+    const preferred = wanted ? tracks.find((t) => t.code === wanted && !t.forced) : undefined;
+    return { subtitles: tracks, preferredSubtitle: preferred?.id ?? null };
+  }
+
+  signedIn('GET', /^\/api\/subtitle-account$/, ({ res }, user) => {
+    sendJson(res, 200, { available: subtitles.available, account: subtitles.account(user.id) });
+  });
+
+  signedIn('POST', /^\/api\/subtitle-account$/, async ({ req, res }, user) => {
+    const { username, password } = await readJson(req);
+    if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password ||
+        username.length > 100 || password.length > 200) {
+      throw new HttpError(400, 'Enter your OpenSubtitles username and password.');
+    }
+    if (!searches.allow(`link|${user.id}`)) throw new HttpError(429, 'Too many attempts. Try again later.');
+    await subtitles.link(user.id, username.trim(), password);
+    sendJson(res, 200, { ok: true });
+  });
+
+  signedIn('DELETE', /^\/api\/subtitle-account$/, ({ res }, user) => {
+    subtitles.unlink(user.id);
+    sendJson(res, 200, { ok: true });
+  });
+
+  signedIn('POST', /^\/api\/items\/(\d+)\/subtitles$/, async ({ req, res, params }, user) => {
+    const item = findVideo(user, params[0]);
+    const { again } = await readJson(req);
+    if (!searches.allow(`search|${user.id}`)) throw new HttpError(429, 'Too many searches. Try again in a few minutes.');
+    const result = await subtitles.fetch(
+      user.id, item.id, subtitleTracks(item), user.preferences.downloadLanguages, again === true,
+    );
+    sendJson(res, 200, { ...result, ...subtitleChoices(user, item) });
+  });
+
   signedIn('POST', /^\/api\/play\/(\d+)$/, async ({ req, res, params }, user) => {
     const item = findVideo(user, params[0]);
     const body = await readJson(req);
@@ -285,7 +231,11 @@ export async function createApp(db: Db, config: Config) {
     const position = Number.isFinite(requested)
       ? Math.max(0, Math.min(requested, Math.max(0, media.duration - 5)))
       : 0;
-    const fallback = Math.max(0, media.audio.findIndex((track) => track.isDefault));
+    const { audioLanguage, autoplayNext } = user.preferences;
+    const preferred = audioLanguage
+      ? media.audio.find((track) => languageKey(track.language) === audioLanguage)
+      : undefined;
+    const fallback = preferred?.index ?? Math.max(0, media.audio.findIndex((track) => track.isDefault));
     const audioIndex =
       Number.isInteger(body.audio) && media.audio[body.audio as number] ? (body.audio as number) : fallback;
     const caps = (typeof body.caps === 'object' && body.caps ? body.caps : {}) as Record<string, unknown>;
@@ -305,6 +255,7 @@ export async function createApp(db: Db, config: Config) {
     }
 
     const next = library.nextEpisode(user.id, item);
+    const scanned = subtitleTracks(item);
     sendJson(res, 200, {
       ...stream,
       mode: plan.mode,
@@ -314,7 +265,11 @@ export async function createApp(db: Db, config: Config) {
       item: toCard(item),
       audioIndex,
       audio: media.audio,
-      subtitles: subtitleTracks(item).map(({ id, label, language }) => ({ id, label, language })),
+      markers: JSON.parse(item.chapters ?? '[]') as Marker[],
+      ...subtitleChoices(user, item),
+      fetchSubtitles: subtitles.shouldFetch(user.id, item.id, scanned, user.preferences.downloadLanguages),
+      subtitleDownloads: subtitles.available,
+      autoplayNext,
       next: next ? toCard(next) : null,
     });
   });
@@ -326,12 +281,16 @@ export async function createApp(db: Db, config: Config) {
 
   signedIn('POST', /^\/api\/progress\/(\d+)$/, async ({ req, res, params }, user) => {
     const item = findVideo(user, params[0]);
-    const { position, sessionId } = await readJson(req);
+    const { position, sessionId, userId } = await readJson(req);
+    // Another tab may have switched profiles; do not write history into the wrong one.
+    if (userId !== undefined && userId !== user.id) {
+      throw new HttpError(409, 'Someone else is now signed in on this device.');
+    }
     if (typeof position !== 'number' || !Number.isFinite(position) || position < 0) {
       throw new HttpError(400, 'Invalid position.');
     }
     // Progress reports double as the heartbeat that keeps a paused conversion alive.
-    const alive = typeof sessionId === 'string' ? transcoder.touch(sessionId, user.id) !== null : true;
+    const alive = typeof sessionId === 'string' ? transcoder.report(sessionId, user.id, position) : true;
     library.saveProgress(user.id, item, position);
     sendJson(res, 200, { ok: true, alive });
   });
@@ -358,7 +317,8 @@ export async function createApp(db: Db, config: Config) {
 
   signedIn('GET', /^\/api\/subtitles\/(\d+)\/(\d+)$/, async ({ res, url, params }, user) => {
     const item = findVideo(user, params[0]);
-    const track = subtitleTracks(item).find((t) => t.id === Number(params[1]));
+    const available = subtitles.tracks(user.id, item.id, subtitleTracks(item));
+    const track = available.find((t) => t.id === Number(params[1]));
     if (!track) throw new HttpError(404, 'No such subtitles.');
     const offset = Number(url.searchParams.get('offset')) || 0;
 
@@ -462,14 +422,27 @@ export async function createApp(db: Db, config: Config) {
       }
     });
   });
+  // A broken request from one client is answered and forgotten.
+  server.on('clientError', (_error, socket) => {
+    if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+    else socket.destroy();
+  });
   server.headersTimeout = 30_000;
   server.requestTimeout = 60_000;
 
   return {
     server,
     scanner,
+    transcoder,
     setupCode,
+    /** Scans the libraries now and then at the configured interval. */
+    start() {
+      started = true;
+      void scanner.scan();
+      reschedule();
+    },
     async close() {
+      clearInterval(scanTimer);
       await transcoder.close();
       server.closeAllConnections();
       await new Promise<void>((done) => server.close(() => done()));

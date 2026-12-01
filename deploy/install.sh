@@ -46,6 +46,22 @@ build="$(mktemp -d)"
 )
 
 systemctl stop cincinnemi 2>/dev/null || true
+
+# Keep a copy of the database before a new version may upgrade it. The last five are kept.
+data_dir=""
+if [ -f /etc/cincinnemi.env ]; then
+  data_dir="$(sed -n 's/^CINCINNEMI_DATA_DIR=//p' /etc/cincinnemi.env | tail -n 1)"
+fi
+data_dir="${data_dir:-/var/lib/cincinnemi}"
+if [ -f "$data_dir/cincinnemi.db" ]; then
+  backup="$data_dir/backups/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$backup"
+  cp -a "$data_dir"/cincinnemi.db* "$backup/"
+  [ -f "$data_dir/secret.key" ] && cp -a "$data_dir/secret.key" "$backup/"
+  chmod 700 "$data_dir/backups"
+  ls -1d "$data_dir"/backups/*/ | head -n -5 | xargs -r rm -rf
+  echo "==> Database backed up to $backup"
+fi
 rm -rf "$app_dir"
 mkdir -p "$app_dir"
 # The server has no runtime packages, so node_modules stays behind.

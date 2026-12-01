@@ -1,11 +1,6 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual, type ScryptOptions } from 'node:crypto';
 import type { Db } from './db.ts';
-
-export interface User {
-  id: number;
-  username: string;
-  isAdmin: boolean;
-}
+import { toUser, USER_COLUMNS, type User, type UserRow } from './users.ts';
 
 export const SESSION_DAYS = 30;
 export const MIN_PASSWORD = 10;
@@ -73,12 +68,12 @@ export function sessionUser(db: Db, token: string | undefined): User | null {
   if (!token) return null;
   const row = db
     .prepare(
-      `SELECT users.id, users.username, users.is_admin FROM sessions
+      `SELECT ${USER_COLUMNS} FROM sessions
        JOIN users ON users.id = sessions.user_id
        WHERE sessions.token_hash = ? AND sessions.expires_at > ?`,
     )
-    .get(tokenHash(token), Date.now()) as { id: number; username: string; is_admin: number } | undefined;
-  return row ? { id: row.id, username: row.username, isAdmin: row.is_admin === 1 } : null;
+    .get(tokenHash(token), Date.now()) as UserRow | undefined;
+  return row ? toUser(row) : null;
 }
 
 export function endSession(db: Db, token: string): void {
@@ -116,6 +111,12 @@ export class RateLimiter {
     }
     entry.count++;
     return entry.count <= this.#limit;
+  }
+
+  /** Takes one attempt back, so that successful sign-ins are not counted against anyone. */
+  forgive(key: string): void {
+    const entry = this.#hits.get(key);
+    if (entry && entry.count > 0) entry.count--;
   }
 
   reset(key: string): void {

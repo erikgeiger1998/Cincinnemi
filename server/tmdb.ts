@@ -2,6 +2,9 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
+import { HttpError } from './http.ts';
+import { APP_LANGUAGES } from './languages.ts';
+import { listUsers } from './users.ts';
 
 const API = 'https://api.themoviedb.org/3';
 const IMAGES = 'https://image.tmdb.org/t/p';
@@ -10,11 +13,27 @@ interface Result {
   id: number;
   title?: string;
   name?: string;
+  release_date?: string;
+  first_air_date?: string;
+}
+
+interface Details extends Result {
+  imdb_id?: string | null;
   overview?: string;
   vote_average?: number;
-  genre_ids?: number[];
+  genres?: { name: string }[];
+  credits?: { cast?: { name: string }[]; crew?: { name: string; job: string }[] };
+  created_by?: { name: string }[];
   poster_path?: string | null;
   backdrop_path?: string | null;
+}
+
+interface Episode {
+  episode_number: number;
+  name?: string;
+  overview?: string;
+  still_path?: string | null;
+  vote_average?: number;
 }
 
 interface Row {
@@ -24,11 +43,239 @@ interface Row {
   year: number | null;
   poster: string | null;
   backdrop: string | null;
+  tmdb_id: number | null;
+  imdb_id: string | null;
+  nfo_fields: string;
+}
+
+const COLUMNS = 'id, kind, title, year, poster, backdrop, tmdb_id, imdb_id, nfo_fields';
+
+class TmdbError extends Error {
+  status: number;
+  constructor(status: number) {
+    super(status === 401 ? 'TMDB rejected the API key. Check it under Settings → Server.' : `TMDB answered ${status}`);
+    this.status = status;
+  }
+}
+
+/** Artwork the server made itself, or fetched earlier; both may be replaced. */
+const replaceable = (path: string | null) => !path || /(?:frame|poster|backdrop|still)-[\d-]+\.jpg$/.test(path);
+
+function client(db: Db, config: Config, request: typeof fetch) {
+  // TMDB issues a short v3 key and a long v4 token; accept either.
+  const bearer = config.tmdbKey.length > 40;
+
+  const call = async <T>(path: string, query: Record<string, string> = {}): Promise<T> => {
+    const url = new URL(`${API}${path}`);
+    for (const [name, value] of Object.entries({ language: config.tmdbLanguage, ...query })) {
+      url.searchParams.set(name, value);
+    }
+    if (!bearer) url.searchParams.set('api_key', config.tmdbKey);
+    const response = await request(url, {
+      headers: bearer ? { Authorization: `Bearer ${config.tmdbKey}` } : {},
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new TmdbError(response.status);
+    return (await response.json()) as T;
+  };
+
+  const download = async (remote: string, size: string, name: string): Promise<string> => {
+    const response = await request(`${IMAGES}/${size}${remote}`, { signal: AbortSignal.timeout(30_000) });
+    if (!response.ok) throw new TmdbError(response.status);
+    const output = join(config.dataDir, 'images', name);
+    await writeFile(output, Buffer.from(await response.arrayBuffer()));
+    return output;
+  };
+
+  const typeOf = (kind: string) => (kind === 'movie' ? 'movie' : 'tv');
+
+  const findByImdb = async (kind: string, imdbId: string): Promise<number | null> => {
+    const found = await call<{ movie_results: Result[]; tv_results: Result[] }>(`/find/${imdbId}`, {
+      external_source: 'imdb_id',
+    });
+    return (kind === 'movie' ? found.movie_results : found.tv_results)?.[0]?.id ?? null;
+  };
+
+  const search = async (row: Row): Promise<number | null> => {
+    const type = typeOf(row.kind);
+    const attempts: Record<string, string>[] = [{ query: row.title }];
+    if (row.year) {
+      attempts.unshift({ query: row.title, [type === 'movie' ? 'year' : 'first_air_date_year']: String(row.year) });
+    }
+    for (const query of attempts) {
+      const { results } = await call<{ results: Result[] }>(`/search/${type}`, query);
+      // Without the year filter, a film from a very different year is the wrong one.
+      const match = results.find((result) => {
+        const year = Number((result.release_date ?? result.first_air_date ?? '').slice(0, 4));
+        return !row.year || !year || Math.abs(year - row.year) <= 1;
+      });
+      if (match) return match.id;
+    }
+    return null;
+  };
+
+  /** Writes TMDB's details to a title. A hand-picked match replaces everything. */
+  const apply = async (row: Row, tmdbId: number, manual: boolean): Promise<void> => {
+    const type = typeOf(row.kind);
+    const details = await call<Details>(`/${type}/${tmdbId}`, { append_to_response: 'credits' });
+    const people = {
+      cast: (details.credits?.cast ?? []).slice(0, 10).map((p) => p.name),
+      directors:
+        type === 'tv'
+          ? (details.created_by ?? []).map((p) => p.name)
+          : (details.credits?.crew ?? []).filter((p) => p.job === 'Director').map((p) => p.name),
+    };
+    let overview = details.overview;
+    // Many titles have no description in smaller languages.
+    if (!overview && !config.tmdbLanguage.startsWith('en')) {
+      overview = (await call<Details>(`/${type}/${tmdbId}`, { language: 'en-US' })).overview;
+    }
+    const poster =
+      details.poster_path && (manual || replaceable(row.poster))
+        ? await download(details.poster_path, 'w500', `poster-${row.id}-${tmdbId}.jpg`)
+        : null;
+    const backdrop =
+      details.backdrop_path && (manual || replaceable(row.backdrop))
+        ? await download(details.backdrop_path, 'w1280', `backdrop-${row.id}-${tmdbId}.jpg`)
+        : null;
+
+    const local = new Set(manual ? [] : row.nfo_fields.split(','));
+    const date = details.release_date ?? details.first_air_date;
+    const genres = details.genres?.map((g) => g.name) ?? [];
+    const values: Record<string, string | number | null> = {
+      title: details.title ?? details.name ?? null,
+      year: Number(date?.slice(0, 4)) || null,
+      overview: overview || null,
+      genres: genres.length ? JSON.stringify(genres) : null,
+      rating: details.vote_average || null,
+    };
+    for (const field of Object.keys(values)) if (local.has(field)) values[field] = null;
+
+    // Translations belong to the previous lookup, which may have been a different title.
+    db.prepare('DELETE FROM translations WHERE item_id = ?').run(row.id);
+    db.prepare(
+      `UPDATE items SET title = COALESCE(?, title), year = COALESCE(?, year),
+         overview = COALESCE(?, overview), genres = COALESCE(?, genres), rating = COALESCE(?, rating),
+         poster = COALESCE(?, poster), backdrop = COALESCE(?, backdrop),
+         tmdb_id = ?, imdb_id = COALESCE(?, imdb_id), tmdb_checked = 1,
+         manual_match = MAX(manual_match, ?), people = ? WHERE id = ?`,
+    ).run(
+      values.title!, values.year!, values.overview!, values.genres!, values.rating!, poster, backdrop,
+      tmdbId, details.imdb_id || null, manual ? 1 : 0, JSON.stringify(people), row.id,
+    );
+  };
+
+  /** Fills in episode titles, descriptions and pictures for matched shows. */
+  const episodes = async (problems: string[]): Promise<void> => {
+    const seasons = db
+      .prepare(
+        `SELECT DISTINCT show.id AS showId, show.tmdb_id AS tmdbId, show.title, episode.season
+         FROM items AS episode JOIN items AS show ON show.id = episode.parent_id
+         WHERE episode.kind = 'episode' AND episode.tmdb_checked = 0 AND show.tmdb_id IS NOT NULL`,
+      )
+      .all() as { showId: number; tmdbId: number; title: string; season: number }[];
+
+    for (const { showId, tmdbId, title, season } of seasons) {
+      try {
+        let found: Episode[] = [];
+        try {
+          found = (await call<{ episodes: Episode[] }>(`/tv/${tmdbId}/season/${season}`)).episodes;
+        } catch (error) {
+          if (!(error instanceof TmdbError && error.status === 404)) throw error;
+        }
+        const rows = db
+          .prepare(
+            `SELECT id, episode, backdrop, nfo_fields FROM items
+             WHERE parent_id = ? AND season = ? AND tmdb_checked = 0`,
+          )
+          .all(showId, season) as { id: number; episode: number; backdrop: string | null; nfo_fields: string }[];
+        for (const row of rows) {
+          const match = found.find((e) => e.episode_number === row.episode);
+          const local = new Set(row.nfo_fields.split(','));
+          const still =
+            match?.still_path && replaceable(row.backdrop)
+              ? await download(match.still_path, 'w780', `still-${row.id}-${tmdbId}.jpg`)
+              : null;
+          db.prepare(
+            `UPDATE items SET title = COALESCE(?, title), overview = COALESCE(?, overview),
+               rating = COALESCE(?, rating), backdrop = COALESCE(?, backdrop), tmdb_id = ?, tmdb_checked = 1
+             WHERE id = ?`,
+          ).run(
+            local.has('title') ? null : match?.name || null,
+            local.has('overview') ? null : match?.overview || null,
+            local.has('rating') ? null : match?.vote_average || null,
+            still,
+            match ? tmdbId : null,
+            row.id,
+          );
+        }
+      } catch (error) {
+        problems.push(`Episodes of ${title}, season ${season}: ${(error as Error).message}`);
+        if (error instanceof TmdbError && error.status === 401) return;
+      }
+    }
+  };
+
+  /** Fetches official titles in the languages that profiles use. */
+  const translate = async (problems: string[]): Promise<void> => {
+    const used = new Set(listUsers(db).map((u) => APP_LANGUAGES[u.preferences.appLanguage]));
+    const save = db.prepare(
+      `INSERT OR REPLACE INTO translations (item_id, language, title, overview, genres) VALUES (?, ?, ?, ?, ?)`,
+    );
+    for (const language of used) {
+      if (!language || language === config.tmdbLanguage) continue;
+      const code = language.slice(0, 2);
+      const missing = `NOT EXISTS (SELECT 1 FROM translations WHERE item_id = items.id AND language = ?)`;
+      try {
+        const titles = db
+          .prepare(
+            `SELECT id, kind, tmdb_id FROM items
+             WHERE kind IN ('movie', 'show') AND tmdb_id IS NOT NULL AND ${missing}`,
+          )
+          .all(code) as { id: number; kind: string; tmdb_id: number }[];
+        for (const row of titles) {
+          const details = await call<Details>(`/${typeOf(row.kind)}/${row.tmdb_id}`, { language });
+          const genres = details.genres?.map((g) => g.name) ?? [];
+          save.run(
+            row.id, code, details.title ?? details.name ?? null, details.overview || null,
+            genres.length ? JSON.stringify(genres) : null,
+          );
+        }
+        const seasons = db
+          .prepare(
+            `SELECT DISTINCT items.parent_id AS showId, show.tmdb_id AS tmdbId, items.season
+             FROM items JOIN items AS show ON show.id = items.parent_id
+             WHERE items.kind = 'episode' AND show.tmdb_id IS NOT NULL AND ${missing}`,
+          )
+          .all(code) as { showId: number; tmdbId: number; season: number }[];
+        for (const { showId, tmdbId, season } of seasons) {
+          let found: Episode[] = [];
+          try {
+            found = (await call<{ episodes: Episode[] }>(`/tv/${tmdbId}/season/${season}`, { language })).episodes;
+          } catch (error) {
+            if (!(error instanceof TmdbError && error.status === 404)) throw error;
+          }
+          const rows = db
+            .prepare('SELECT id, episode FROM items WHERE parent_id = ? AND season = ?')
+            .all(showId, season) as { id: number; episode: number }[];
+          for (const row of rows) {
+            const match = found.find((e) => e.episode_number === row.episode);
+            save.run(row.id, code, match?.name || null, match?.overview || null, null);
+          }
+        }
+      } catch (error) {
+        problems.push(`Titles in ${language}: ${(error as Error).message}`);
+        if (error instanceof TmdbError && error.status === 401) return;
+      }
+    }
+  };
+
+  return { findByImdb, search, apply, episodes, translate };
 }
 
 /**
- * Fills in descriptions and artwork for movies and shows that have not been looked up yet.
- * Local .nfo text and artwork always win over TMDB.
+ * Fills in descriptions and artwork for everything that has not been looked up yet.
+ * Local .nfo text and artwork win over TMDB.
  */
 export async function enrichFromTmdb(
   db: Db,
@@ -36,80 +283,57 @@ export async function enrichFromTmdb(
   problems: string[],
   request: typeof fetch = fetch,
 ): Promise<void> {
-  // TMDB issues a short v3 key and a long v4 token; accept either.
-  const bearer = config.tmdbKey.length > 40;
-  const call = async (path: string, query: Record<string, string>) => {
-    const url = new URL(`${API}${path}`);
-    for (const [name, value] of Object.entries(query)) url.searchParams.set(name, value);
-    if (!bearer) url.searchParams.set('api_key', config.tmdbKey);
-    const response = await request(url, {
-      headers: bearer ? { Authorization: `Bearer ${config.tmdbKey}` } : {},
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) throw new Error(`TMDB answered ${response.status}`);
-    return response.json();
-  };
-
-  const download = async (remote: string, size: string, name: string): Promise<string> => {
-    const response = await request(`${IMAGES}/${size}${remote}`, { signal: AbortSignal.timeout(30_000) });
-    if (!response.ok) throw new Error(`TMDB image answered ${response.status}`);
-    const output = join(config.dataDir, 'images', name);
-    await writeFile(output, Buffer.from(await response.arrayBuffer()));
-    return output;
-  };
-
+  const tmdb = client(db, config, request);
   const rows = db
-    .prepare(
-      `SELECT id, kind, title, year, poster, backdrop FROM items
-       WHERE kind IN ('movie', 'show') AND tmdb_checked = 0`,
-    )
+    .prepare(`SELECT ${COLUMNS} FROM items WHERE kind IN ('movie', 'show') AND tmdb_checked = 0`)
     .all() as unknown as Row[];
-  if (!rows.length) return;
 
+  for (const row of rows) {
+    try {
+      const id =
+        row.tmdb_id ?? (row.imdb_id ? await tmdb.findByImdb(row.kind, row.imdb_id) : null) ?? (await tmdb.search(row));
+      if (id) await tmdb.apply(row, id, false);
+      else db.prepare('UPDATE items SET tmdb_checked = 1 WHERE id = ?').run(row.id);
+    } catch (error) {
+      // Left unchecked, so the next scan tries again.
+      problems.push(`Details for ${row.title}: ${(error as Error).message}`);
+      if (error instanceof TmdbError && error.status === 401) return;
+    }
+  }
+  await tmdb.episodes(problems);
+  await tmdb.translate(problems);
+}
+
+/** Applies the title an administrator identified by its IMDb ID. */
+export async function matchByImdb(
+  db: Db,
+  config: Config,
+  itemId: number,
+  imdbId: string,
+  request: typeof fetch = fetch,
+): Promise<void> {
+  if (!config.tmdbKey) {
+    throw new HttpError(400, 'Add a TMDB API key under Settings → Server first. It is used to read the details.');
+  }
+  const row = db.prepare(`SELECT ${COLUMNS} FROM items WHERE id = ?`).get(itemId) as unknown as Row;
+  const tmdb = client(db, config, request);
   try {
-    const genres = new Map<number, string>();
-    for (const type of ['movie', 'tv']) {
-      const list = (await call(`/genre/${type}/list`, { language: config.tmdbLanguage })) as {
-        genres: { id: number; name: string }[];
-      };
-      for (const genre of list.genres) genres.set(genre.id, genre.name);
+    const tmdbId = await tmdb.findByImdb(row.kind, imdbId);
+    if (!tmdbId) {
+      const wanted = row.kind === 'movie' ? 'movie' : 'TV show';
+      throw new HttpError(404, `TMDB knows no ${wanted} with the ID ${imdbId}.`);
     }
-
-    for (const row of rows) {
-      const type = row.kind === 'movie' ? 'movie' : 'tv';
-      const query: Record<string, string> = { query: row.title, language: config.tmdbLanguage };
-      if (row.year) query[type === 'movie' ? 'year' : 'first_air_date_year'] = String(row.year);
-      const { results } = (await call(`/search/${type}`, query)) as { results: Result[] };
-      const match = results[0];
-      if (match) {
-        // Generated video frames are placeholders, so real artwork replaces them.
-        const generated = !row.backdrop || /frame-\d+\.jpg$/.test(row.backdrop);
-        const poster =
-          !row.poster && match.poster_path
-            ? await download(match.poster_path, 'w500', `poster-${row.id}.jpg`)
-            : null;
-        const backdrop =
-          generated && match.backdrop_path
-            ? await download(match.backdrop_path, 'w1280', `backdrop-${row.id}.jpg`)
-            : null;
-        const names = (match.genre_ids ?? []).map((id) => genres.get(id)).filter(Boolean);
-        db.prepare(
-          `UPDATE items SET overview = COALESCE(overview, ?), rating = COALESCE(rating, ?),
-             genres = COALESCE(genres, ?), poster = COALESCE(?, poster),
-             backdrop = COALESCE(?, backdrop) WHERE id = ?`,
-        ).run(
-          match.overview || null,
-          match.vote_average || null,
-          names.length ? JSON.stringify(names) : null,
-          poster,
-          backdrop,
-          row.id,
-        );
-      }
-      db.prepare('UPDATE items SET tmdb_checked = 1 WHERE id = ?').run(row.id);
-    }
+    await tmdb.apply(row, tmdbId, true);
+    db.prepare('UPDATE items SET imdb_id = ? WHERE id = ?').run(imdbId, itemId);
+    db.prepare('UPDATE items SET tmdb_checked = 0 WHERE parent_id = ?').run(itemId);
+    await tmdb.episodes([]);
+    await tmdb.translate([]);
   } catch (error) {
-    // Unchecked titles are retried on the next scan.
-    problems.push(`Metadata lookup stopped: ${(error as Error).message}`);
+    if (error instanceof TmdbError) throw new HttpError(502, error.message);
+    throw error;
   }
 }
+
+/** Movies and shows that were looked up but still lack a description or a cover. */
+export const unmatchedWhere = `kind IN ('movie', 'show') AND tmdb_checked = 1 AND tmdb_id IS NULL
+  AND (overview IS NULL OR poster IS NULL)`;

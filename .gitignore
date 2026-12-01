@@ -9,5 +9,3 @@ demo-media/
 *.db-*
 *.log
 .DS_Store
-.claude/
-.gstack/

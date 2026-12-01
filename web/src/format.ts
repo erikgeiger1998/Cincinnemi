@@ -1,4 +1,5 @@
 import type { Card } from './api.ts';
+import { language, t } from './i18n.ts';
 
 export function clock(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds || 0));
@@ -11,13 +12,29 @@ export function clock(seconds: number): string {
 export function length(seconds: number | null): string {
   if (!seconds) return '';
   const minutes = Math.max(1, Math.round(seconds / 60));
-  return minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
+  return minutes >= 60
+    ? t('{h} h {m} min', { h: Math.floor(minutes / 60), m: minutes % 60 })
+    : t('{m} min', { m: minutes });
 }
 
 export const episodeCode = (card: Card) => `S${card.season} E${card.episode}`;
 
 export const quality = (height: number | null) =>
   !height ? '' : height > 1440 ? '4K' : height > 800 ? 'Full HD' : height > 576 ? 'HD' : 'SD';
+
+export function languageName(code: string): string {
+  try {
+    const name = new Intl.DisplayNames([language()], { type: 'language' }).of(code) ?? code;
+    return name.charAt(0).toLocaleUpperCase(language()) + name.slice(1);
+  } catch {
+    return code;
+  }
+}
+
+export const LANGUAGES = ['hu', 'en', 'ro', 'de', 'fr', 'es', 'it', 'pt', 'pl', 'nl', 'ru', 'uk', 'cs', 'sk', 'ja', 'ko', 'zh'];
+
+export const timeLeft = (card: Card) =>
+  card.duration && card.position ? t('{time} left', { time: length(card.duration - card.position) }) : '';
 
 export const progressOf = (card: Card) =>
   card.duration && card.position ? Math.min(1, card.position / card.duration) : 0;

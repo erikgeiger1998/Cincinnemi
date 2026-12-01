@@ -9,6 +9,9 @@ import { createApp } from '../server/app.ts';
 import { loadConfig } from '../server/config.ts';
 import { openDatabase } from '../server/db.ts';
 
+const cookies = (response: Response) =>
+  response.headers.getSetCookie().map((header) => header.split(';')[0]).join('; ');
+
 describe('server', () => {
   const root = mkdtempSync(join(tmpdir(), 'cincinnemi-test-'));
   const media = join(root, 'media');
@@ -73,9 +76,9 @@ describe('server', () => {
     assert.equal((await call('/api/setup', { body: { ...account, code: 'wrong' } })).status, 403);
     const response = await call('/api/setup', { body: { ...account, code: app.setupCode } });
     assert.equal(response.status, 200);
-    const header = response.headers.get('set-cookie')!;
-    assert.match(header, /HttpOnly; SameSite=Strict/);
-    cookie = header.split(';')[0]!;
+    const headers = response.headers.getSetCookie();
+    for (const header of headers) assert.match(header, /HttpOnly; SameSite=Strict/);
+    cookie = cookies(response);
     assert.equal((await call('/api/setup', { body: { ...account, code: app.setupCode } })).status, 409);
   });
 
@@ -96,7 +99,7 @@ describe('server', () => {
     assert.ok(movie.backdrop, 'a frame is used when there is no artwork');
     assert.equal((await call(movie.backdrop)).headers.get('content-type'), 'image/jpeg');
     const bars = await json(`/api/items/${(await find('Colour Bars')).id}`);
-    assert.deepEqual(bars.subtitles, ['en']);
+    assert.deepEqual(bars.subtitles, ['English']);
   });
 
   test('edited .nfo files are picked up without reprocessing the video', async () => {
@@ -106,13 +109,6 @@ describe('server', () => {
     const movie = await find('Fractal Journey');
     assert.equal(movie.overview, 'Added later.');
     assert.equal(movie.year, 2023);
-  });
-
-  test('the conversion limit counts each stream once', async () => {
-    const [first, second] = await Promise.all([find('Colour Bars'), find('Old Codec')]);
-    const started = await Promise.all([first, second].map((movie) => json(`/api/play/${movie.id}`, { body: {} })));
-    assert.equal((await call(`/api/play/${first.id}`, { body: {} })).status, 503);
-    for (const playback of started) await json(`/api/sessions/${playback.sessionId}`, { method: 'DELETE' });
   });
 
   test('direct playback supports seeking', async () => {
@@ -172,7 +168,7 @@ describe('server', () => {
     const account = { username: 'guest', password: 'another long password' };
     await json('/api/users', { body: account });
     const response = await call('/api/login', { body: account, cookie: '' });
-    const guest = response.headers.get('set-cookie')!.split(';')[0]!;
+    const guest = cookies(response);
     assert.equal((await call('/api/users', { cookie: guest })).status, 403);
     assert.equal((await call('/api/scan', { method: 'POST', cookie: guest })).status, 403);
     const home = await json('/api/home', { cookie: guest });

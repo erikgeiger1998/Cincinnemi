@@ -95,6 +95,12 @@ journalctl -u cincinnemi | grep 'setup code'
 Open `http://<container-ip>:8484` **from your home network**, enter the setup code and
 create the administrator account. Do this before exposing the server to the internet.
 
+Then finish the setup in the app:
+
+1. **Settings → Libraries**: check the folders, or choose them with **Add library**.
+2. **Settings → Server**: add your TMDB key for covers and descriptions.
+3. **Settings → People**: create a profile for everyone who will watch.
+
 ## 5. Publish it on your domain
 
 Put it behind a reverse proxy with HTTPS. Do not forward port 8484 from your router.
@@ -133,13 +139,23 @@ video streaming on your plan.
 
 ## Updating
 
-Fetch or copy the new version, then run `deploy/install.sh` again. Your settings and
-database are kept.
+Inside the container:
+
+```bash
+git -C /root/cincinnemi pull
+```
+
+```bash
+bash /root/cincinnemi/deploy/install.sh
+```
+
+Your settings and database are kept, and the database is first copied to
+`/var/lib/cincinnemi/backups`.
 
 ## Backup and recovery
 
-Back up `/var/lib/cincinnemi/cincinnemi.db*` (stop the service first) and
-`/etc/cincinnemi.env`. To reset a forgotten password:
+Back up `/var/lib/cincinnemi/cincinnemi.db*` and `secret.key` (stop the service first)
+and `/etc/cincinnemi.env`. To reset a forgotten password:
 
 ```bash
 cd /opt/cincinnemi && runuser -u cincinnemi -- env CINCINNEMI_DATA_DIR=/var/lib/cincinnemi /opt/cincinnemi-node/bin/node server/main.ts reset-password <username>

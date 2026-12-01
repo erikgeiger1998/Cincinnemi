@@ -3,8 +3,11 @@ import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { basename, extname, join, relative, sep } from 'node:path';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
+import { listLibraries } from './libraries.ts';
 import { grabFrame, probe, type SubtitleTrack } from './media.ts';
-import { cleanTitle, parseEpisodeName, parseMovieName, parseSeasonFolder, VIDEO_EXTENSIONS } from './names.ts';
+import {
+  cleanTitle, findImdbId, parseEpisodeName, parseMovieName, parseSeasonFolder, VIDEO_EXTENSIONS,
+} from './names.ts';
 import { parseNfo, type Nfo } from './nfo.ts';
 import { SUBTITLE_EXTENSIONS } from './subtitles.ts';
 import { enrichFromTmdb } from './tmdb.ts';
@@ -81,6 +84,10 @@ async function readNfo(folder: Folder | undefined, names: string[]): Promise<Nfo
 
 const LANGUAGE = /^[a-z]{2,3}(?:-[a-z]{2})?$/i;
 
+/** Records which details an .nfo file supplied. */
+const suppliedBy = (nfo: Nfo) =>
+  (['title', 'year', 'overview', 'genres', 'rating'] as const).filter((field) => nfo[field] !== undefined).join(',');
+
 function externalSubtitles(folder: Folder, stem: string): SubtitleTrack[] {
   const tracks: SubtitleTrack[] = [];
   const videos = folder.files.filter(isVideo);
@@ -108,47 +115,77 @@ export class Scanner {
   status: ScanStatus = { running: false, processed: 0, total: 0, finishedAt: null, problems: [] };
   #db: Db;
   #config: Config;
+  #request: typeof fetch;
   #current: Promise<void> | null = null;
+  #pending = new Set<number | 'all'>();
 
-  constructor(db: Db, config: Config) {
+  constructor(db: Db, config: Config, request: typeof fetch = fetch) {
     this.#db = db;
     this.#config = config;
+    this.#request = request;
   }
 
-  /** Starts a scan, or joins the one already running. */
-  scan(): Promise<void> {
-    this.#current ??= this.#scan()
-      .catch((error: Error) => {
-        this.status.problems.push(error.message);
-        console.error('Scan failed:', error);
-      })
-      .finally(() => {
-        this.status.running = false;
-        this.status.finishedAt = Date.now();
-        this.#current = null;
-      });
+  /**
+   * Scans one library, or all of them. A request made during a scan runs right after it.
+   * Resolves when nothing is left to scan.
+   */
+  scan(libraryId?: number): Promise<void> {
+    this.#pending.add(libraryId ?? 'all');
+    this.#current ??= this.#drain();
     return this.#current;
   }
 
-  async #scan(): Promise<void> {
+  /** Looks titles up again, keeping matches that an administrator chose. */
+  refresh(libraryId?: number): Promise<void> {
+    const only = libraryId === undefined ? '' : 'WHERE root = (SELECT path FROM libraries WHERE id = ?)';
+    this.#db
+      .prepare(
+        `UPDATE items SET tmdb_checked = 0,
+           tmdb_id = CASE WHEN manual_match THEN tmdb_id ELSE NULL END ${only}`,
+      )
+      .run(...(libraryId === undefined ? [] : [libraryId]));
+    return this.scan(libraryId);
+  }
+
+  async #drain(): Promise<void> {
     this.status = { running: true, processed: 0, total: 0, finishedAt: null, problems: [] };
-    await mkdir(join(this.#config.dataDir, 'images'), { recursive: true });
+    try {
+      await mkdir(join(this.#config.dataDir, 'images'), { recursive: true });
+      while (this.#pending.size) {
+        const wanted = new Set(this.#pending);
+        this.#pending.clear();
+        await this.#run(wanted);
+      }
+    } catch (error) {
+      this.#pending.clear();
+      this.status.problems.push((error as Error).message);
+      console.error('Scan failed:', error);
+    } finally {
+      this.status.running = false;
+      this.status.finishedAt = Date.now();
+      this.#current = null;
+    }
+  }
+
+  async #run(wanted: Set<number | 'all'>): Promise<void> {
     this.#forgetRemovedRoots();
-    for (const root of this.#config.movieDirs) await this.#scanRoot(root, 'movie');
-    for (const root of this.#config.showDirs) await this.#scanRoot(root, 'episode');
+    for (const library of listLibraries(this.#db)) {
+      if (!wanted.has('all') && !wanted.has(library.id)) continue;
+      await this.#scanRoot(library.path, library.kind === 'movies' ? 'movie' : 'episode');
+    }
+    // A library may have been removed while it was being scanned.
+    this.#forgetRemovedRoots();
     this.#db.exec(
       `DELETE FROM items WHERE kind = 'show'
        AND id NOT IN (SELECT parent_id FROM items WHERE parent_id IS NOT NULL)`,
     );
-    if (this.#config.tmdbKey) await enrichFromTmdb(this.#db, this.#config, this.status.problems);
+    if (this.#config.tmdbKey) {
+      await enrichFromTmdb(this.#db, this.#config, this.status.problems, this.#request);
+    }
   }
 
   #forgetRemovedRoots(): void {
-    const configured = new Set([...this.#config.movieDirs, ...this.#config.showDirs]);
-    const roots = this.#db.prepare('SELECT DISTINCT root FROM items').all() as { root: string }[];
-    for (const { root } of roots) {
-      if (!configured.has(root)) this.#db.prepare('DELETE FROM items WHERE root = ?').run(root);
-    }
+    this.#db.exec('DELETE FROM items WHERE root NOT IN (SELECT path FROM libraries)');
   }
 
   async #scanRoot(root: string, kind: 'movie' | 'episode'): Promise<void> {
@@ -211,8 +248,9 @@ export class Scanner {
       parentId: null,
       season: null,
       episode: null,
-      title: nfo.title ?? name.title,
-      year: nfo.year ?? name.year,
+      title: name.title,
+      year: name.year,
+      imdbId: nfo.imdbId ?? findImdbId(`${basename(job.folder.path)} ${stem}`),
       nfo,
       poster,
       backdrop,
@@ -234,12 +272,13 @@ export class Scanner {
     const key = `show:${showPath ?? `${root}:${name.title.toLowerCase()}`}`;
     const nfo = await readNfo(showFolder, ['tvshow']);
 
+    const imdbId = nfo.imdbId ?? findImdbId(showFolderName ?? '');
     this.#db
       .prepare(
-        `INSERT INTO items (kind, key, root, title, year, overview, genres, rating, poster, backdrop, added_at)
-         VALUES ('show', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(key) DO UPDATE SET
-           poster = COALESCE(excluded.poster, poster), backdrop = COALESCE(excluded.backdrop, backdrop)`,
+        `INSERT INTO items (kind, key, root, title, year, overview, genres, rating, poster, backdrop,
+           imdb_id, nfo_fields, added_at)
+         VALUES ('show', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(key) DO NOTHING`,
       )
       .run(
         key,
@@ -251,8 +290,12 @@ export class Scanner {
         nfo.rating ?? null,
         findFile(showFolder, ['poster', 'folder', 'cover']),
         findFile(showFolder, ['fanart', 'backdrop']),
+        imdbId,
+        suppliedBy(nfo),
         Date.now(),
       );
+    this.#applyLocal(key, nfo, name, imdbId, findFile(showFolder, ['poster', 'folder', 'cover']),
+      findFile(showFolder, ['fanart', 'backdrop']));
     const show = this.#db.prepare('SELECT id FROM items WHERE key = ?').get(key) as { id: number };
 
     const episodeNfo = await readNfo(job.folder, [stem]);
@@ -263,8 +306,9 @@ export class Scanner {
       parentId: show.id,
       season: parsed.season,
       episode: parsed.episode,
-      title: episodeNfo.title ?? parsed.title ?? `Episode ${parsed.episode}`,
-      year: episodeNfo.year ?? null,
+      title: parsed.title ?? `Episode ${parsed.episode}`,
+      year: null,
+      imdbId: null,
       nfo: episodeNfo,
       poster: null,
       backdrop: still,
@@ -277,6 +321,38 @@ export class Scanner {
       .run(show.id, show.id);
   }
 
+  /**
+   * Applies what the media folder says about a known title. Details from TMDB stay unless
+   * an .nfo file provides them, and nothing overrides a match chosen by hand.
+   */
+  #applyLocal(
+    key: string,
+    nfo: Nfo,
+    name: { title: string; year: number | null },
+    imdbId: string | null,
+    poster: string | null,
+    backdrop: string | null,
+  ): void {
+    this.#db
+      .prepare(
+        `UPDATE items SET
+           title = COALESCE(:title, CASE WHEN tmdb_id IS NULL THEN :fileTitle ELSE title END),
+           year = COALESCE(:year, CASE WHEN tmdb_id IS NULL THEN :fileYear ELSE year END),
+           overview = COALESCE(:overview, overview), genres = COALESCE(:genres, genres), rating = COALESCE(:rating, rating),
+           poster = COALESCE(:poster, poster), backdrop = COALESCE(:backdrop, backdrop),
+           -- A newly supplied ID means the title has to be looked up again.
+           tmdb_checked = CASE WHEN :imdbId IS NOT NULL AND :imdbId IS NOT imdb_id THEN 0 ELSE tmdb_checked END,
+           tmdb_id = CASE WHEN :imdbId IS NOT NULL AND :imdbId IS NOT imdb_id THEN NULL ELSE tmdb_id END,
+           imdb_id = COALESCE(:imdbId, imdb_id), nfo_fields = :supplied
+         WHERE key = :key AND manual_match = 0`,
+      )
+      .run({
+        title: nfo.title ?? null, fileTitle: name.title, year: nfo.year ?? null, fileYear: name.year,
+        overview: nfo.overview ?? null, genres: nfo.genres ? JSON.stringify(nfo.genres) : null,
+        rating: nfo.rating ?? null, poster, backdrop, imdbId, supplied: suppliedBy(nfo), key,
+      });
+  }
+
   async #save(
     job: FileJob,
     item: {
@@ -287,6 +363,7 @@ export class Scanner {
       episode: number | null;
       title: string;
       year: number | null;
+      imdbId: string | null;
       nfo: Nfo;
       poster: string | null;
       backdrop: string | null;
@@ -303,18 +380,8 @@ export class Scanner {
     if (existing?.signature === signature) {
       const embedded = (JSON.parse(existing.subtitles) as SubtitleTrack[]).filter((t) => t.stream !== undefined);
       const tracks = [...subtitles, ...embedded].map((track, id) => ({ ...track, id }));
-      this.#db
-        .prepare(
-          `UPDATE items SET subtitles = ?, poster = COALESCE(?, poster), backdrop = COALESCE(?, backdrop),
-             title = ?, year = COALESCE(?, year), overview = COALESCE(?, overview),
-             genres = COALESCE(?, genres), rating = COALESCE(?, rating)
-           WHERE id = ?`,
-        )
-        .run(
-          JSON.stringify(tracks), item.poster, item.backdrop, item.title, item.year,
-          item.nfo.overview ?? null, item.nfo.genres ? JSON.stringify(item.nfo.genres) : null,
-          item.nfo.rating ?? null, existing.id,
-        );
+      this.#db.prepare('UPDATE items SET subtitles = ? WHERE id = ?').run(JSON.stringify(tracks), existing.id);
+      this.#applyLocal(key, item.nfo, item, item.imdbId, item.poster, item.backdrop);
       return;
     }
 
@@ -327,23 +394,23 @@ export class Scanner {
       .prepare(
         `INSERT INTO items (kind, key, root, path, parent_id, season, episode, title, year, overview,
            genres, rating, poster, backdrop, duration, container, video_codec, pixel_format, width,
-           height, audio, subtitles, signature, added_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           height, audio, subtitles, signature, added_at, imdb_id, nfo_fields, chapters)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET
            duration = excluded.duration, container = excluded.container,
            video_codec = excluded.video_codec, pixel_format = excluded.pixel_format,
            width = excluded.width, height = excluded.height, audio = excluded.audio,
-           subtitles = excluded.subtitles, signature = excluded.signature,
-           poster = COALESCE(excluded.poster, poster), backdrop = COALESCE(excluded.backdrop, backdrop)`,
+           subtitles = excluded.subtitles, signature = excluded.signature, chapters = excluded.chapters`,
       )
       .run(
-        item.kind, key, item.root, job.path, item.parentId, item.season, item.episode, item.title,
-        item.year, item.nfo.overview ?? null,
+        item.kind, key, item.root, job.path, item.parentId, item.season, item.episode,
+        item.nfo.title ?? item.title, item.nfo.year ?? item.year, item.nfo.overview ?? null,
         item.nfo.genres ? JSON.stringify(item.nfo.genres) : null, item.nfo.rating ?? null,
         item.poster, item.backdrop, media.duration, media.container, media.videoCodec,
         media.pixelFormat, media.width, media.height, JSON.stringify(media.audio),
-        JSON.stringify(tracks), signature, addedAt,
+        JSON.stringify(tracks), signature, addedAt, item.imdbId, suppliedBy(item.nfo), JSON.stringify(media.markers),
       );
+    if (existing) this.#applyLocal(key, item.nfo, item, item.imdbId, item.poster, item.backdrop);
 
     if (!item.backdrop && !existing?.backdrop) {
       const { id } = this.#db.prepare('SELECT id FROM items WHERE key = ?').get(key) as { id: number };

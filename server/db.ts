@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 export type Db = DatabaseSync;
 
 /** Each entry upgrades the schema by one version. Append only. */
-const MIGRATIONS = [
+export const MIGRATIONS = [
   `
   CREATE TABLE users (
     id INTEGER PRIMARY KEY,
@@ -56,6 +56,87 @@ const MIGRATIONS = [
     watched INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, item_id)
+  );
+  `,
+  `
+  ALTER TABLE users ADD COLUMN display_name TEXT;
+  ALTER TABLE users ADD COLUMN avatar INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE users ADD COLUMN preferences TEXT NOT NULL DEFAULT '{}';
+  UPDATE users SET avatar = (id - 1) % 12;
+  ALTER TABLE progress ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE libraries (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('movies', 'shows')),
+    path TEXT NOT NULL UNIQUE
+  );
+  -- Folders already scanned become libraries, so nothing is forgotten by upgrading.
+  INSERT OR IGNORE INTO libraries (kind, path)
+    SELECT DISTINCT CASE kind WHEN 'movie' THEN 'movies' ELSE 'shows' END, root
+    FROM items WHERE kind IN ('movie', 'episode');
+  CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE device_profiles (
+    device_hash TEXT NOT NULL,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    last_used INTEGER NOT NULL,
+    PRIMARY KEY (device_hash, user_id)
+  );
+  ALTER TABLE items ADD COLUMN tmdb_id INTEGER;
+  ALTER TABLE items ADD COLUMN imdb_id TEXT;
+  -- Which details came from an .nfo file, and so are not replaced by TMDB.
+  ALTER TABLE items ADD COLUMN nfo_fields TEXT NOT NULL DEFAULT '';
+  -- Set when an administrator chose the match; scans then leave the details alone.
+  ALTER TABLE items ADD COLUMN manual_match INTEGER NOT NULL DEFAULT 0;
+  -- Look every title up again with the improved matching.
+  UPDATE items SET tmdb_checked = 0;
+  ALTER TABLE items ADD COLUMN people TEXT;
+  ALTER TABLE items ADD COLUMN chapters TEXT;
+  -- Read every video again, to learn where its intro and credits are.
+  UPDATE items SET signature = NULL;
+  CREATE TABLE my_list (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, item_id)
+  );
+  CREATE TABLE reactions (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    value INTEGER NOT NULL CHECK (value IN (-1, 1)),
+    PRIMARY KEY (user_id, item_id)
+  );
+  -- Official titles and descriptions in the languages people use the app in.
+  CREATE TABLE translations (
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    language TEXT NOT NULL,
+    title TEXT,
+    overview TEXT,
+    genres TEXT,
+    PRIMARY KEY (item_id, language)
+  );
+  CREATE TABLE subtitle_accounts (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    username TEXT NOT NULL,
+    secret TEXT NOT NULL,
+    valid INTEGER NOT NULL DEFAULT 1,
+    blocked_until INTEGER NOT NULL DEFAULT 0,
+    remaining INTEGER
+  );
+  CREATE TABLE downloaded_subtitles (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    language TEXT NOT NULL,
+    file_id INTEGER NOT NULL,
+    file TEXT NOT NULL,
+    exact INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (user_id, item_id, file_id)
+  );
+  CREATE TABLE subtitle_searches (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    language TEXT NOT NULL,
+    searched_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, item_id, language)
   );
   `,
 ];

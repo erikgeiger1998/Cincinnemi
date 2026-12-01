@@ -1,9 +1,10 @@
 import Hls from 'hls.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type Playback } from './api.ts';
+import { api, type Playback, type SubtitleChoice } from './api.ts';
 import { Icon, Spinner } from './components.tsx';
 import { clock, episodeCode } from './format.ts';
-import { goBack, navigate, store } from './hooks.ts';
+import { goBack, navigate, store, trackSave } from './hooks.ts';
+import { t } from './i18n.ts';
 
 const capabilities = () => {
   const video = document.createElement('video');
@@ -19,7 +20,7 @@ interface Request {
   compatible?: boolean;
 }
 
-export default function Player({ id, startAt }: { id: string; startAt: number | null }) {
+export default function Player({ id, userId, startAt }: { id: string; userId: number; startAt: number | null }) {
   const box = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<Playback | null>(null);
@@ -34,6 +35,10 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
   const hideTimer = useRef(0);
   const pendingTime = useRef<number | null>(null);
   const requesting = useRef(false);
+  /** The last known place in the film. It outlives the video element. */
+  const latest = useRef(0);
+  /** The furthest point reached in the current stream. */
+  const furthest = useRef(0);
 
   const [playback, setPlayback] = useState<Playback | null>(null);
   const [time, setTime] = useState(0);
@@ -42,28 +47,43 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
   const [waiting, setWaiting] = useState(true);
   const [error, setError] = useState('');
   const [controls, setControls] = useState(true);
-  const [menu, setMenu] = useState<'audio' | 'subtitles' | null>(null);
+  const [menu, setMenu] = useState<'audio' | 'subtitles' | 'speed' | null>(null);
+  const [speed, setSpeed] = useState(1);
   const [subtitle, setSubtitle] = useState<number | null>(null);
+  const [tracks, setTracks] = useState<SubtitleChoice[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [note, setNote] = useState('');
+  /** Set once the viewer picks subtitles, so a late download does not override them. */
+  const picked = useRef(false);
+  const fetched = useRef(0);
   const [volume, setVolume] = useState(() => Number(store.get('volume') ?? 1));
   const [muted, setMuted] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
+  const [ended, setEnded] = useState(false);
 
   /** Where the viewer is in the film, which differs from the stream's own clock. */
   const position = () => {
-    if (pendingTime.current !== null) return pendingTime.current;
-    return (stream.current?.start ?? 0) + (video.current?.currentTime ?? 0);
+    if (pendingTime.current !== null) latest.current = pendingTime.current;
+    // On the way out the video element is already gone, so keep the last value.
+    else if (video.current && video.current.readyState > 0) {
+      latest.current = (stream.current?.start ?? 0) + video.current.currentTime;
+    }
+    return latest.current;
   };
 
   const report = useCallback(
     (keepalive = false, at?: number) => {
       // Reporting before playback begins would overwrite the saved position.
-      if (!started.current || !stream.current || pendingTime.current !== null) return;
-      api(`/progress/${id}`, {
-        body: { position: at ?? position(), sessionId: stream.current.sessionId },
-        keepalive,
-      }).catch(() => {});
+      if (!started.current || !stream.current) return;
+      const place = at ?? position();
+      trackSave(
+        api(`/progress/${id}`, {
+          body: { position: place, sessionId: stream.current.sessionId, userId },
+          keepalive,
+        }).catch(() => {}),
+      );
     },
-    [id],
+    [id, userId],
   );
 
   /** Asks the server for a stream. Requests run one at a time and only the newest wins. */
@@ -91,6 +111,7 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
           stream.current = result;
           if (mine !== ticket.current) return;
           requesting.current = false;
+          latest.current = result.position;
           setPlayback(result);
           setTime(result.position);
         } catch (e) {
@@ -113,10 +134,14 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
       const session = stream.current?.sessionId;
       if (session) api(`/sessions/${session}`, { method: 'DELETE', keepalive: true }).catch(() => {});
     };
+    // Phones often suspend a hidden page without ever closing it.
+    const hidden = () => document.visibilityState === 'hidden' && report(true);
     window.addEventListener('pagehide', leave);
+    document.addEventListener('visibilitychange', hidden);
     const heartbeat = setInterval(() => report(), 10_000);
     return () => {
       window.removeEventListener('pagehide', leave);
+      document.removeEventListener('visibilitychange', hidden);
       clearInterval(heartbeat);
       clearTimeout(seekTimer.current);
       clearTimeout(hideTimer.current);
@@ -143,7 +168,7 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
         load({ position: at });
       } else {
         setWaiting(false);
-        setError('This video could not be played.');
+        setError(t('This video could not be played.'));
       }
     },
     [load],
@@ -154,6 +179,8 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
     const element = video.current;
     if (!element || !playback) return;
     produced.current = 0;
+    furthest.current = 0;
+    setEnded(false);
     const begin = () => {
       pendingTime.current = null;
       element.play().catch(() => {
@@ -209,7 +236,10 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
       const target = Math.max(0, Math.min(to, current.duration - 1));
       setTime(target);
       setCountdown(null);
+      setEnded(false);
       clearTimeout(seekTimer.current);
+      started.current = true;
+      latest.current = target;
       if (current.mode === 'direct') {
         element.currentTime = target;
         return;
@@ -217,7 +247,12 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
       const local = target - current.start;
       const seekable = element.seekable.length ? element.seekable.end(element.seekable.length - 1) : 0;
       const available = Math.max(produced.current, Number.isFinite(seekable) ? seekable : 0);
-      if (pendingTime.current === null && local >= 0 && local < available - 2) {
+      const buffered = Array.from({ length: element.buffered.length }, (_, i) => i).some(
+        (i) => local >= element.buffered.start(i) && local < element.buffered.end(i) - 1,
+      );
+      // The server deletes converted video well behind the viewer to save disk space.
+      const kept = local >= furthest.current - 90 && local < available - 2;
+      if (pendingTime.current === null && local >= 0 && (buffered || kept)) {
         element.currentTime = local;
         return;
       }
@@ -283,13 +318,64 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
     store.set('volume', String(volume));
   }, [volume, muted, playback]);
 
-  // Pick up the subtitle language chosen last time.
+  // A new stream starts at normal speed, so apply the chosen one again.
+  useEffect(() => {
+    const element = video.current;
+    if (!element) return;
+    element.defaultPlaybackRate = speed;
+    element.playbackRate = speed;
+  }, [speed, playback]);
+
+  // Start with the subtitle language saved in the profile.
   const itemId = playback?.item.id;
   useEffect(() => {
-    const wanted = store.get('subtitles');
-    const match = wanted ? stream.current?.subtitles.find((t) => (t.language ?? t.label) === wanted) : undefined;
-    setSubtitle(match?.id ?? null);
+    picked.current = false;
+    setSubtitle(stream.current?.preferredSubtitle ?? null);
+    setNote('');
   }, [itemId]);
+
+  useEffect(() => {
+    if (playback) setTracks(playback.subtitles);
+  }, [playback]);
+
+  const findSubtitles = useCallback(
+    async (again: boolean) => {
+      setSearching(true);
+      setNote('');
+      try {
+        const result = await api<{ added: number; message: string; subtitles: SubtitleChoice[]; preferredSubtitle: number | null }>(
+          `/items/${id}/subtitles`,
+          { body: { again } },
+        );
+        setTracks(result.subtitles);
+        setNote(
+          result.added ? t('Downloaded subtitles: {n}', { n: result.added }) : t(result.message),
+        );
+        if (!picked.current && result.preferredSubtitle !== null) {
+          setSubtitle((current) => current ?? result.preferredSubtitle);
+        }
+      } catch (e) {
+        setNote((e as Error).message);
+      } finally {
+        setSearching(false);
+      }
+    },
+    [id],
+  );
+
+  // Fetch the viewer's missing languages once, as they start watching.
+  useEffect(() => {
+    const current = stream.current;
+    if (!itemId || !current?.fetchSubtitles || fetched.current === itemId) return;
+    fetched.current = itemId;
+    void findSubtitles(false);
+  }, [itemId, findSubtitles]);
+
+  const rememberSubtitles = (subtitleLanguage: string) => {
+    api('/me', { method: 'PATCH', body: { preferences: { subtitleLanguage } } }).catch(() => {
+      // A language the profile cannot store simply is not remembered.
+    });
+  };
 
   const subtitleUrl =
     playback && subtitle !== null
@@ -317,6 +403,7 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
   const shown = scrub ?? time;
   const visible = controls || paused || menu !== null || Boolean(error);
   const card = playback?.item;
+  const marker = playback?.markers.find((m) => time >= m.start && time < m.end - 1);
   const commit = () => {
     if (scrub === null) return;
     seek(scrub);
@@ -356,12 +443,18 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
         }}
         onCanPlay={() => setWaiting(false)}
         onTimeUpdate={() => {
-          if (pendingTime.current === null && video.current?.currentTime) setTime(position());
+          if (pendingTime.current === null && video.current?.currentTime) {
+            furthest.current = Math.max(furthest.current, video.current.currentTime);
+            setTime(position());
+          }
         }}
+        onSeeked={() => pendingTime.current === null && report()}
         onEnded={() => {
           // Counts as finished even when the file is shorter than it claims.
+          latest.current = duration;
           report(false, duration);
-          if (next) setCountdown(8);
+          setEnded(true);
+          if (next && playback?.autoplayNext) setCountdown(8);
         }}
         onError={() => {
           if (stream.current?.mode === 'direct' && video.current?.error) {
@@ -374,6 +467,22 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
 
       {waiting && !error && <Spinner />}
 
+      {marker && !ended && !error && (
+        <button
+          className="button skip"
+          onClick={() => {
+            // Skipping the credits of an episode goes straight to the next one.
+            if (marker.kind === 'credits' && next) {
+              report(false, duration);
+              started.current = false;
+              navigate(`/watch/${next.id}`, true);
+            } else seek(marker.end);
+          }}
+        >
+          {t(marker.kind === 'intro' ? 'Skip intro' : next ? 'Next episode' : 'Skip credits')}
+        </button>
+      )}
+
       {error && (
         <div className="player-message" role="alert">
           <p>{error}</p>
@@ -384,29 +493,36 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
               load({ position: time });
             }}
           >
-            Try again
+            {t('Try again')}
           </button>
         </div>
       )}
 
-      {countdown !== null && next && (
+      {ended && next && (
         <div className="player-message">
           <p>
-            Next: {episodeCode(next)} · {next.title} in {countdown}
+            {t('Next: {title}', { title: `${episodeCode(next)} · ${next.title}` })}
+            {countdown !== null && ` ${t('in {n}', { n: countdown })}`}
           </p>
           <div className="actions">
-            <button className="button primary" onClick={() => setCountdown(0)}>
-              Play now
+            <button className="button primary" onClick={() => navigate(`/watch/${next.id}`, true)}>
+              {t('Play now')}
             </button>
-            <button className="button" onClick={() => setCountdown(null)}>
-              Cancel
+            <button
+              className="button"
+              onClick={() => {
+                setCountdown(null);
+                setEnded(false);
+              }}
+            >
+              {t('Cancel')}
             </button>
           </div>
         </div>
       )}
 
       <div className="player-top">
-        <button aria-label="Back" onClick={() => goBack(card ? `/title/${card.showId ?? card.id}` : '/')}>
+        <button aria-label={t('Back')} onClick={() => goBack(card ? `/title/${card.showId ?? card.id}` : '/')}>
           <Icon name="back" />
         </button>
         {card && (
@@ -414,7 +530,7 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
             <strong>{card.showTitle ?? card.title}</strong>
             <small>
               {card.kind === 'episode' ? `${episodeCode(card)} · ${card.title}` : card.year}
-              {playback.converting === 'video' && ' · Converting video'}
+              {playback.converting === 'video' && ` · ${t('Converting video')}`}
             </small>
           </div>
         )}
@@ -425,7 +541,7 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
           <span>{clock(shown)}</span>
           <input
             type="range"
-            aria-label="Seek"
+            aria-label={t('Seek')}
             aria-valuetext={clock(shown)}
             min={0}
             max={Math.max(1, Math.floor(duration))}
@@ -442,22 +558,22 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
         </div>
 
         <div className="buttons">
-          <button aria-label={paused ? 'Play' : 'Pause'} onClick={toggle}>
+          <button aria-label={t(paused ? 'Play' : 'Pause')} onClick={toggle}>
             <Icon name={paused ? 'play' : 'pause'} />
           </button>
-          <button aria-label="Back 10 seconds" onClick={() => seek(position() - 10)}>
+          <button aria-label={t('Back 10 seconds')} onClick={() => seek(position() - 10)}>
             <Icon name="rewind" />
           </button>
-          <button aria-label="Forward 10 seconds" onClick={() => seek(position() + 10)}>
+          <button aria-label={t('Forward 10 seconds')} onClick={() => seek(position() + 10)}>
             <Icon name="forward" />
           </button>
-          <button aria-label={muted ? 'Unmute' : 'Mute'} onClick={() => setMuted(!muted)}>
+          <button aria-label={t(muted ? 'Unmute' : 'Mute')} onClick={() => setMuted(!muted)}>
             <Icon name={muted || volume === 0 ? 'muted' : 'volume'} />
           </button>
           <input
             className="volume"
             type="range"
-            aria-label="Volume"
+            aria-label={t('Volume')}
             min={0}
             max={1}
             step={0.05}
@@ -470,18 +586,18 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
           />
           <span className="spacer" />
           {next && (
-            <button aria-label="Next episode" onClick={() => navigate(`/watch/${next.id}`, true)}>
+            <button aria-label={t('Next episode')} onClick={() => navigate(`/watch/${next.id}`, true)}>
               <Icon name="next" />
             </button>
           )}
           {playback && playback.audio.length > 1 && (
-            <button aria-label="Audio language" aria-expanded={menu === 'audio'} onClick={() => setMenu(menu === 'audio' ? null : 'audio')}>
+            <button aria-label={t('Audio language')} aria-expanded={menu === 'audio'} onClick={() => setMenu(menu === 'audio' ? null : 'audio')}>
               <Icon name="audio" />
             </button>
           )}
-          {playback && playback.subtitles.length > 0 && (
+          {playback && (tracks.length > 0 || playback.subtitleDownloads) && (
             <button
-              aria-label="Subtitles"
+              aria-label={t('Subtitles')}
               aria-expanded={menu === 'subtitles'}
               className={subtitle !== null ? 'active' : ''}
               onClick={() => setMenu(menu === 'subtitles' ? null : 'subtitles')}
@@ -489,15 +605,47 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
               <Icon name="captions" />
             </button>
           )}
-          <button aria-label="Full screen" onClick={fullscreen}>
+          <button
+            aria-label={t('Playback speed')}
+            aria-expanded={menu === 'speed'}
+            className={speed !== 1 ? 'active' : ''}
+            onClick={() => setMenu(menu === 'speed' ? null : 'speed')}
+          >
+            <Icon name="speed" />
+          </button>
+          {document.pictureInPictureEnabled && (
+            <button
+              aria-label={t('Picture in picture')}
+              onClick={() => {
+                if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => {});
+                else void video.current?.requestPictureInPicture().catch(() => {});
+              }}
+            >
+              <Icon name="pip" />
+            </button>
+          )}
+          <button aria-label={t('Full screen')} onClick={fullscreen}>
             <Icon name="fullscreen" />
           </button>
         </div>
 
         {menu && playback && (
           <div className="menu">
-            <h2>{menu === 'audio' ? 'Audio' : 'Subtitles'}</h2>
-            {menu === 'audio' ? (
+            <h2>{menu === 'speed' ? t('Playback speed') : t(menu === 'audio' ? 'Audio' : 'Subtitles')}</h2>
+            {menu === 'speed' ? (
+              [0.75, 1, 1.25, 1.5, 2].map((rate) => (
+                <button
+                  key={rate}
+                  aria-pressed={rate === speed}
+                  onClick={() => {
+                    setSpeed(rate);
+                    setMenu(null);
+                  }}
+                >
+                  {rate}×
+                </button>
+              ))
+            ) : menu === 'audio' ? (
               playback.audio.map((track) => (
                 <button
                   key={track.index}
@@ -507,9 +655,9 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
                     load({ position: position(), audio: track.index });
                   }}
                 >
-                  {track.title ?? track.language ?? `Track ${track.index + 1}`}
+                  {track.title ?? track.language ?? t('Track {n}', { n: track.index + 1 })}
                   <small>
-                    {track.codec.toUpperCase()} · {track.channels} channels
+                    {track.codec.toUpperCase()} · {t('{n} channels', { n: track.channels })}
                   </small>
                 </button>
               ))
@@ -518,26 +666,42 @@ export default function Player({ id, startAt }: { id: string; startAt: number | 
                 <button
                   aria-pressed={subtitle === null}
                   onClick={() => {
+                    picked.current = true;
                     setSubtitle(null);
-                    store.set('subtitles', '');
+                    rememberSubtitles('');
                     setMenu(null);
                   }}
                 >
-                  Off
+                  {t('Off')}
                 </button>
-                {playback.subtitles.map((track) => (
+                {tracks.map((track) => (
                   <button
                     key={track.id}
                     aria-pressed={subtitle === track.id}
                     onClick={() => {
+                      picked.current = true;
                       setSubtitle(track.id);
-                      store.set('subtitles', track.language ?? track.label);
+                      if (track.code && !track.forced) rememberSubtitles(track.code);
                       setMenu(null);
                     }}
                   >
-                    {track.label}
+                    {track.name}
                   </button>
                 ))}
+                {playback.subtitleDownloads && (
+                  <div className="more">
+                    <button disabled={searching} onClick={() => void findSubtitles(true)}>
+                      {t(searching ? 'Searching…' : 'Find more subtitles')}
+                    </button>
+                    {note && <small role="status">{note}</small>}
+                    <small>
+                      Subtitles provided by{' '}
+                      <a href="https://opensubtitles.com" target="_blank" rel="noreferrer">
+                        OpenSubtitles.com
+                      </a>
+                    </small>
+                  </div>
+                )}
               </>
             )}
           </div>

@@ -13,7 +13,14 @@ export interface Config {
   tmdbKey: string;
   tmdbLanguage: string;
   subtitleEncoding: string;
+  /** Replaces the application key built into server/opensubtitles.ts. For developers. */
+  opensubtitlesKey: string;
+  /** Streams that convert video at the same time. This is the heavy kind. */
   maxTranscodes: number;
+  /** All streams that need FFmpeg, including cheap sound-only conversion. */
+  maxStreams: number;
+  /** Folders under which an administrator may choose libraries. */
+  mediaRoots: string[];
   scanIntervalMinutes: number;
   ffmpeg: string;
   ffprobe: string;
@@ -56,7 +63,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tmdbKey: env.CINCINNEMI_TMDB_KEY || '',
     tmdbLanguage: env.CINCINNEMI_TMDB_LANGUAGE || 'en-US',
     subtitleEncoding,
+    opensubtitlesKey: env.CINCINNEMI_OPENSUBTITLES_KEY || '',
     maxTranscodes: integer(env.CINCINNEMI_MAX_TRANSCODES, 2, 1, 32),
+    maxStreams: integer(env.CINCINNEMI_MAX_STREAMS, 10, 1, 100),
+    mediaRoots: dirs(env.CINCINNEMI_MEDIA_ROOTS || ['/mnt', '/media', '/srv'].join(delimiter)),
     scanIntervalMinutes: integer(env.CINCINNEMI_SCAN_INTERVAL_MINUTES, 60, 0, 10_080),
     ffmpeg: env.CINCINNEMI_FFMPEG || 'ffmpeg',
     ffprobe: env.CINCINNEMI_FFPROBE || 'ffprobe',

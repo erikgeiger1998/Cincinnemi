@@ -20,7 +20,7 @@ const TAGS =
 export function cleanTitle(raw: string): string {
   return raw
     .replace(/[._]+/g, ' ')
-    .replace(/\[[^\]]*\]|\{[^}]*\}/g, ' ')
+    .replace(/\[[^\]]*\]|\{[^}]*\}|\btt\d{7,9}\b/gi, ' ')
     .replace(TAGS, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[\s\-–(]+|[\s\-–(]+$/g, '')
@@ -52,6 +52,11 @@ export function parseEpisodeName(name: string, seasonFolder?: string): EpisodeNa
     return { season, episode: Number(bare[1]), title: cleanTitle(bare[2]!) || null };
   }
   return null;
+}
+
+/** Finds an IMDb ID in a name or a pasted link, such as "Film (2001) {imdb-tt0123456}". */
+export function findImdbId(text: string): string | null {
+  return /(?<![a-z0-9])(tt\d{7,9})(?!\d)/i.exec(text)?.[1]?.toLowerCase() ?? null;
 }
 
 export function parseSeasonFolder(name: string): number | null {

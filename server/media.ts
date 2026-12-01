@@ -21,9 +21,38 @@ export interface SubtitleTrack {
   file?: string;
   /** Set for streams inside the video: position among the subtitle streams. */
   stream?: number;
+  /** Only translates foreign dialogue. */
+  forced?: boolean;
+}
+
+/** A part of a video the player can offer to skip, taken from its chapter names. */
+export interface Marker {
+  kind: 'intro' | 'credits';
+  start: number;
+  end: number;
+}
+
+interface RawChapter {
+  start_time?: string;
+  end_time?: string;
+  tags?: Record<string, string>;
+}
+
+const INTRO = /^(intro|opening( credits| titles)?|title sequence|op|főcím)$/i;
+const CREDITS = /^(end ?credits|closing credits|credits|outro|ending|ed|stáblista|vége ?főcím|generic final)$/i;
+
+export function chapterMarkers(chapters: RawChapter[]): Marker[] {
+  return chapters.flatMap((chapter) => {
+    const title = chapter.tags?.title?.trim() ?? '';
+    const kind = INTRO.test(title) ? 'intro' : CREDITS.test(title) ? 'credits' : null;
+    const start = Number(chapter.start_time);
+    const end = Number(chapter.end_time);
+    return kind && end > start ? [{ kind, start, end } as Marker] : [];
+  });
 }
 
 export interface Probe {
+  markers: Marker[];
   duration: number;
   container: string;
   videoCodec: string;
@@ -53,11 +82,12 @@ const TEXT_SUBTITLES = new Set(['subrip', 'ass', 'ssa', 'mov_text', 'webvtt', 't
 export async function probe(ffprobe: string, path: string): Promise<Probe> {
   const { stdout } = await run(
     ffprobe,
-    ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', ...inputArgs(path)],
+    ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', '-show_chapters', ...inputArgs(path)],
     { maxBuffer: 16 * 1024 * 1024, timeout: 60_000 },
   );
   const data = JSON.parse(stdout) as {
     streams?: RawStream[];
+    chapters?: RawChapter[];
     format?: { duration?: string; format_name?: string };
   };
   const streams = data.streams ?? [];
@@ -85,9 +115,11 @@ export async function probe(ffprobe: string, path: string): Promise<Probe> {
       stream,
       language: s.tags?.language ?? null,
       label: s.tags?.title || s.tags?.language || `Track ${stream + 1}`,
+      forced: s.disposition?.forced === 1,
     }));
 
   return {
+    markers: chapterMarkers(data.chapters ?? []),
     duration: Number(data.format?.duration) || 0,
     container: data.format?.format_name ?? '',
     videoCodec: video.codec_name,

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type AnchorHTMLAttributes, type ReactNode } from 'react';
-import type { Card } from './api.ts';
-import { episodeCode, length, progressOf, quality } from './format.ts';
+import { api, type Card } from './api.ts';
+import { episodeCode, length, progressOf, quality, timeLeft } from './format.ts';
 import { navigate } from './hooks.ts';
+import { t } from './i18n.ts';
 
 const PATHS = {
   play: 'M8 5v14l11-7z',
@@ -20,6 +21,15 @@ const PATHS = {
   captions: 'M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.500v-.500h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1zm7 0h-1.500v-.500h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1z',
   audio: 'M12 3v10.600A4 4 0 1 0 14 17V7h4V3z',
   fullscreen: 'M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z',
+  close: 'M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z',
+  plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
+  edit: 'M3 17.2V21h3.8L17.8 9.9l-3.7-3.7zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.7 3.7z',
+  lock: 'M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm-9-2a3 3 0 0 1 6 0v2H9z',
+  up: 'M2 21h4V9H2zm20-11a2 2 0 0 0-2-2h-6.3l1-4.6V3a1.500 1.500 0 0 0-.4-1l-1.100-1-6.6 6.6A2 2 0 0 0 8 9v10a2 2 0 0 0 2 2h9a2 2 0 0 0 1.800-1.200l3-7.100a2 2 0 0 0 .2-.7z',
+  down: 'M22 3h-4v12h4zM2 14a2 2 0 0 0 2 2h6.3l-1 4.6v.4a1.500 1.500 0 0 0 .4 1l1.100 1 6.6-6.6a2 2 0 0 0 .6-1.400V5a2 2 0 0 0-2-2H7a2 2 0 0 0-1.800 1.200l-3 7.100a2 2 0 0 0-.2.7z',
+  pip: 'M19 11h-8v6h8zm4 8V5a2 2 0 0 0-2-2H3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2zm-2 0H3V5h18z',
+  speed: 'M20.4 8.6l-1.2 1.8a8 8 0 0 1-.2 7.6H5.100A8 8 0 0 1 15.6 6.900l1.800-1.200A10 10 0 0 0 3.4 19a2 2 0 0 0 1.700 1h13.900a2 2 0 0 0 1.700-1 10 10 0 0 0-.3-10.4zM10.600 15.400a2 2 0 0 0 2.800 0l5.700-8.500-8.500 5.700a2 2 0 0 0 0 2.800z',
+  folder: 'M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z',
 };
 
 export function Icon({ name }: { name: keyof typeof PATHS }) {
@@ -61,11 +71,20 @@ export function Art({ src, title }: { src: string | null; title: string }) {
   );
 }
 
-export function Tile({ card, wide = false }: { card: Card; wide?: boolean }) {
+export function Tile({
+  card,
+  wide = false,
+  onRemove,
+}: {
+  card: Card;
+  wide?: boolean;
+  onRemove?: (card: Card) => void;
+}) {
   const episode = card.kind === 'episode';
   const name = episode ? (card.showTitle ?? card.title) : card.title;
   const progress = progressOf(card);
-  return (
+  const detail = episode ? `${episodeCode(card)} · ${card.title}` : (card.year ?? '\u00a0');
+  const tile = (
     <Link
       to={wide && card.kind !== 'show' ? `/watch/${card.id}` : `/title/${episode ? card.showId : card.id}`}
       className={wide ? 'tile wide' : 'tile'}
@@ -73,7 +92,7 @@ export function Tile({ card, wide = false }: { card: Card; wide?: boolean }) {
       <div className="frame">
         <Art src={wide ? (card.backdrop ?? card.poster) : (card.poster ?? card.backdrop)} title={name} />
         {card.watched && !progress && (
-          <span className="badge" title="Watched">
+          <span className="badge" title={t('Watched')}>
             <Icon name="check" />
           </span>
         )}
@@ -84,12 +103,58 @@ export function Tile({ card, wide = false }: { card: Card; wide?: boolean }) {
         )}
       </div>
       <strong>{name}</strong>
-      <small>{episode ? `${episodeCode(card)} · ${card.title}` : (card.year ?? ' ')}</small>
+      <small>{detail}</small>
+      {wide && <small className="left">{timeLeft(card) || (episode ? t('Next episode') : '')}</small>}
     </Link>
+  );
+  if (!onRemove) return tile;
+  return (
+    <div className="removable">
+      {tile}
+      <button
+        className="remove"
+        aria-label={t('Remove {title} from Continue watching', { title: name })}
+        title={t('Remove from Continue watching')}
+        onClick={() => onRemove(card)}
+      >
+        <Icon name="close" />
+      </button>
+    </div>
   );
 }
 
-export function Row({ title, items, wide }: { title: string; items: Card[]; wide?: boolean }) {
+/** Adds a movie or show to the viewer's list, or takes it out. */
+export function ListButton({ card, onChange }: { card: Card; onChange?: () => void }) {
+  const [listed, setListed] = useState(card.inList);
+  useEffect(() => setListed(card.inList), [card.id, card.inList]);
+  return (
+    <button
+      className="button"
+      aria-pressed={listed}
+      onClick={() => {
+        setListed(!listed);
+        api(`/items/${card.id}/list`, { body: { listed: !listed } }).then(onChange, () => setListed(listed));
+      }}
+    >
+      <Icon name={listed ? 'check' : 'plus'} /> {t('My list')}
+    </button>
+  );
+}
+
+export function Row({
+  title,
+  items,
+  wide,
+  ranked,
+  onRemove,
+}: {
+  title: string;
+  items: Card[];
+  wide?: boolean;
+  /** Numbers the titles, for a chart. */
+  ranked?: boolean;
+  onRemove?: (card: Card) => void;
+}) {
   const track = useRef<HTMLDivElement>(null);
   const scroll = (direction: number) =>
     track.current?.scrollBy({ left: direction * track.current.clientWidth * 0.85, behavior: 'smooth' });
@@ -97,15 +162,22 @@ export function Row({ title, items, wide }: { title: string; items: Card[]; wide
     <section className="row">
       <h2>{title}</h2>
       <div className="row-body">
-        <button className="arrow left" aria-label={`Scroll ${title} back`} onClick={() => scroll(-1)}>
+        <button className="arrow left" aria-label={t('Scroll {title} back', { title })} onClick={() => scroll(-1)}>
           <Icon name="left" />
         </button>
         <div className="track" ref={track}>
-          {items.map((card) => (
-            <Tile key={card.id} card={card} wide={wide} />
-          ))}
+          {items.map((card, index) =>
+            ranked ? (
+              <div className="ranked" key={card.id}>
+                <span aria-label={`#${index + 1}`}>{index + 1}</span>
+                <Tile card={card} />
+              </div>
+            ) : (
+              <Tile key={card.id} card={card} wide={wide} onRemove={onRemove} />
+            ),
+          )}
         </div>
-        <button className="arrow right" aria-label={`Scroll ${title} forward`} onClick={() => scroll(1)}>
+        <button className="arrow right" aria-label={t('Scroll {title} forward', { title })} onClick={() => scroll(1)}>
           <Icon name="right" />
         </button>
       </div>
@@ -149,19 +221,20 @@ export function Hero({ items }: { items: Card[] }) {
         <Art src={card.backdrop} title="" />
       </div>
       <div className="hero-text">
-        <span className="eyebrow">{card.kind === 'show' ? 'TV show' : 'Movie'}</span>
+        <span className="eyebrow">{t(card.kind === 'show' ? 'TV show' : 'Movie')}</span>
         <h1>{card.title}</h1>
         <Facts card={card} />
         {card.overview && <p className="overview">{card.overview}</p>}
         <div className="actions">
           {card.kind === 'movie' && (
             <Link to={`/watch/${card.id}`} className="button primary">
-              <Icon name="play" /> {card.position ? 'Resume' : 'Play'}
+              <Icon name="play" /> {t(card.position ? 'Resume' : 'Play')}
             </Link>
           )}
           <Link to={`/title/${card.id}`} className={card.kind === 'movie' ? 'button' : 'button primary'}>
-            <Icon name="info" /> {card.kind === 'show' ? 'See episodes' : 'More info'}
+            <Icon name="info" /> {t(card.kind === 'show' ? 'See episodes' : 'More info')}
           </Link>
+          <ListButton key={card.id} card={card} />
         </div>
       </div>
       {items.length > 1 && (
@@ -169,7 +242,7 @@ export function Hero({ items }: { items: Card[] }) {
           {items.map((item, i) => (
             <button
               key={item.id}
-              aria-label={`Show ${item.title}`}
+              aria-label={t('Show {title}', { title: item.title })}
               aria-current={i === index % items.length}
               onClick={() => setIndex(i)}
             />
@@ -189,4 +262,4 @@ export function Notice({ title, children }: { title: string; children?: ReactNod
   );
 }
 
-export const Spinner = () => <div className="spinner" role="status" aria-label="Loading" />;
+export const Spinner = () => <div className="spinner" role="status" aria-label={t('Loading')} />;

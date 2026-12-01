@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir, rm, stat } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import type { Config } from './config.ts';
 import { HttpError } from './http.ts';
@@ -130,24 +130,67 @@ interface Session {
   process: ChildProcess;
   lastUsed: number;
   failed: string | null;
+  convertsVideo: boolean;
+  /** Where in the film the stream begins. */
+  start: number;
+  /** How far into the stream the viewer is, in seconds. */
+  viewer: number;
+  /** FFmpeg is paused because it is far enough ahead. */
+  suspended: boolean;
+}
+
+/**
+ * How much converted video to keep around each viewer. This bounds the disk space of a
+ * stream to a few minutes, however long the film and however many people watch.
+ */
+export interface Window {
+  ahead: number;
+  behind: number;
+}
+
+export interface Segment {
+  name: string;
+  /** Seconds from the start of the stream to the end of this segment. */
+  end: number;
+}
+
+export function playlistSegments(playlist: string): Segment[] {
+  const segments: Segment[] = [];
+  let end = 0;
+  let length = 0;
+  for (const line of playlist.split('\n')) {
+    if (line.startsWith('#EXTINF:')) length = parseFloat(line.slice(8)) || 0;
+    else if (line.startsWith('seg') && HLS_FILE.test(line)) segments.push({ name: line, end: (end += length) });
+  }
+  return segments;
 }
 
 const IDLE_MS = 90_000;
 const STALE_MS = 25_000;
 export const HLS_FILE = /^(?:index\.m3u8|init\.mp4|seg\d{5}\.(?:ts|m4s))$/;
 
+const report = (error: unknown) => console.error('Cleaning up converted video failed:', error);
+
 export class Transcoder {
   #sessions = new Map<string, Session>();
   #config: Config;
   #root: string;
-  #timer: NodeJS.Timeout;
-  #starting = 0;
+  #window: Window;
+  #timers: NodeJS.Timeout[];
+  /** Conversions being prepared: true when they convert video. */
+  #starting = new Set<{ convertsVideo: boolean }>();
+  #tidying = false;
 
-  constructor(config: Config) {
+  constructor(config: Config, window: Window = { ahead: 180, behind: 120 }) {
     this.#config = config;
+    this.#window = window;
     this.#root = join(config.dataDir, 'transcodes');
-    this.#timer = setInterval(() => void this.#sweep(), 15_000);
-    this.#timer.unref();
+    this.#timers = [
+      // A failed clean-up is logged and tried again; it must never stop the server.
+      setInterval(() => void this.#sweep().catch(report), 15_000),
+      setInterval(() => void this.tidy().catch(report), 2_000),
+    ];
+    for (const timer of this.#timers) timer.unref();
   }
 
   async prepare(): Promise<void> {
@@ -165,22 +208,24 @@ export class Transcoder {
   ): Promise<{ sessionId: string; start: number }> {
     // Seeking or switching audio replaces this player's previous conversion.
     if (replaces && this.touch(replaces, userId)) await this.stop(replaces);
-    if (this.#full()) {
+    if (this.#full(!copyVideo)) {
       // Make room from a stream the same viewer has evidently abandoned.
       const stale = [...this.#sessions.values()].find(
         (s) => s.userId === userId && Date.now() - s.lastUsed > STALE_MS,
       );
       if (stale) await this.stop(stale.id);
     }
-    if (this.#full()) {
-      throw new HttpError(503, 'The server is already converting as many videos as it is allowed to.');
+    if (this.#full(!copyVideo)) {
+      throw new HttpError(
+        503,
+        copyVideo
+          ? 'Too many people are watching right now. An administrator can raise the limit under Settings.'
+          : 'The server is already converting as many videos as it can. Try again later, or play another title.',
+      );
     }
-    this.#starting++;
-    let reserved = true;
-    const release = () => {
-      if (reserved) this.#starting--;
-      reserved = false;
-    };
+    const reservation = { convertsVideo: !copyVideo };
+    this.#starting.add(reservation);
+    const release = () => this.#starting.delete(reservation);
     try {
       const start =
         copyVideo && position > 0
@@ -193,6 +238,7 @@ export class Transcoder {
       const child = spawn(this.#config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'] });
       const session: Session = {
         id, userId, itemId: item.id, dir, process: child, lastUsed: Date.now(), failed: null,
+        convertsVideo: !copyVideo, start, viewer: 0, suspended: false,
       };
       let errors = '';
       child.stderr!.on('data', (chunk: Buffer) => (errors = (errors + chunk).slice(-4000)));
@@ -221,8 +267,48 @@ export class Transcoder {
     }
   }
 
-  #full(): boolean {
-    return this.#sessions.size + this.#starting >= this.#config.maxTranscodes;
+  /** Sound-only conversion is cheap, so only video conversion has the strict limit. */
+  #full(convertsVideo: boolean): boolean {
+    const active = [...this.#sessions.values(), ...this.#starting];
+    if (active.length >= this.#config.maxStreams) return true;
+    return convertsVideo && active.filter((s) => s.convertsVideo).length >= this.#config.maxTranscodes;
+  }
+
+  /** Records where the viewer is, in film time, and keeps the stream alive. */
+  report(sessionId: string, userId: number, position: number): boolean {
+    if (this.touch(sessionId, userId) === null) return false;
+    const session = this.#sessions.get(sessionId)!;
+    session.viewer = Math.max(0, position - session.start);
+    return true;
+  }
+
+  /** Pauses conversions that are far ahead and deletes video that has been watched. */
+  async tidy(): Promise<void> {
+    if (this.#tidying) return;
+    this.#tidying = true;
+    try {
+      for (const session of this.#sessions.values()) {
+        const playlist = await readFile(join(session.dir, 'index.m3u8'), 'utf8').catch(() => null);
+        if (playlist === null || !this.#sessions.has(session.id)) continue;
+        const segments = playlistSegments(playlist);
+        const child = session.process;
+        if (child.exitCode === null && child.signalCode === null) {
+          const ahead = (segments.at(-1)?.end ?? 0) - session.viewer;
+          if (!session.suspended && ahead > this.#window.ahead) {
+            session.suspended = child.kill('SIGSTOP');
+          } else if (session.suspended && ahead < (this.#window.ahead * 2) / 3) {
+            session.suspended = !child.kill('SIGCONT');
+          }
+        }
+        for (const segment of segments) {
+          if (segment.end < session.viewer - this.#window.behind) {
+            await rm(join(session.dir, segment.name), { force: true });
+          }
+        }
+      }
+    } finally {
+      this.#tidying = false;
+    }
   }
 
   /** Returns the folder of a session owned by this viewer and keeps it alive. */
@@ -254,7 +340,7 @@ export class Transcoder {
   }
 
   async close(): Promise<void> {
-    clearInterval(this.#timer);
+    for (const timer of this.#timers) clearInterval(timer);
     await Promise.all([...this.#sessions.keys()].map((id) => this.stop(id)));
   }
 

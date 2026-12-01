@@ -36,6 +36,13 @@ export function useLocation(): URL {
   return new URL(href);
 }
 
+let saving: Promise<unknown> = Promise.resolve();
+
+/** Pages loaded after leaving the player wait for the position to be saved first. */
+export function trackSave(request: Promise<unknown>): void {
+  saving = Promise.allSettled([saving, request]);
+}
+
 export function useApi<T>(path: string) {
   const [state, setState] = useState<{ path: string; data?: T; error?: string }>({ path });
   const [version, setVersion] = useState(0);
@@ -43,7 +50,7 @@ export function useApi<T>(path: string) {
 
   useEffect(() => {
     let current = true;
-    api<T>(path).then(
+    saving.then(() => api<T>(path)).then(
       (data) => current && setState({ path, data }),
       (error: Error) =>
         current && setState((old) => ({ path, data: old.path === path ? old.data : undefined, error: error.message })),

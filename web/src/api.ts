@@ -1,7 +1,53 @@
+import { t } from './i18n.ts';
+
+export interface Preferences {
+  audioLanguage: string;
+  subtitleLanguage: string;
+  autoplayNext: boolean;
+  downloadLanguages: string[];
+  appLanguage: string;
+}
+
 export interface User {
   id: number;
   username: string;
+  name: string;
+  avatar: number;
   isAdmin: boolean;
+  preferences: Preferences;
+}
+
+export interface Profile {
+  id: number;
+  username: string;
+  name: string;
+  avatar: number;
+  needsPassword: boolean;
+}
+
+export interface LibraryInfo {
+  id: number;
+  kind: 'movies' | 'shows';
+  path: string;
+  available: boolean;
+  movies: number;
+  shows: number;
+  episodes: number;
+}
+
+export interface Folders {
+  path: string | null;
+  parent: string | null;
+  folders: { name: string; path: string }[];
+}
+
+export interface ServerSettings {
+  tmdbKeySet: boolean;
+  tmdbLanguage: string;
+  subtitleEncoding: string;
+  maxTranscodes: number;
+  maxStreams: number;
+  scanIntervalMinutes: number;
 }
 
 export interface Card {
@@ -18,22 +64,54 @@ export interface Card {
   backdrop: string | null;
   position: number;
   watched: boolean;
+  inList: boolean;
+  reaction: number;
   showId: number | null;
   showTitle: string | null;
   season: number | null;
   episode: number | null;
 }
 
+export interface Marker {
+  kind: 'intro' | 'credits';
+  start: number;
+  end: number;
+}
+
 export interface Detail extends Card {
+  cast: string[];
+  directors: string[];
+  similar: Card[];
   episodes?: Card[];
   upNext?: Card | null;
   audio?: { language: string | null; title: string | null; codec: string; channels: number }[];
   subtitles?: string[];
 }
 
+export interface SubtitleChoice {
+  id: number;
+  name: string;
+  code: string;
+  forced: boolean;
+}
+
+export interface SubtitleAccount {
+  available: boolean;
+  account: { username: string; valid: boolean; remaining: number | null; blockedUntil: number | null } | null;
+}
+
+export interface Unmatched {
+  id: number;
+  kind: 'movie' | 'show';
+  title: string;
+  year: number | null;
+}
+
 export interface Home {
+  /** Titles an administrator should identify. */
+  unmatched: number;
   hero: Card[];
-  rows: { title: string; items: Card[] }[];
+  rows: { key: string; title: string; values?: Record<string, string>; items: Card[] }[];
 }
 
 export interface Playback {
@@ -46,8 +124,14 @@ export interface Playback {
   duration: number;
   item: Card;
   audioIndex: number;
+  markers: Marker[];
   audio: { index: number; codec: string; language: string | null; title: string | null; channels: number }[];
-  subtitles: { id: number; label: string; language: string | null }[];
+  subtitles: SubtitleChoice[];
+  preferredSubtitle: number | null;
+  /** The viewer's languages are missing and may be downloaded now. */
+  fetchSubtitles: boolean;
+  subtitleDownloads: boolean;
+  autoplayNext: boolean;
   next: Card | null;
 }
 
@@ -58,7 +142,6 @@ export interface ScanInfo {
   finishedAt: number | null;
   problems: string[];
   counts: { movies: number; shows: number; episodes: number };
-  folders: { movies: string[]; shows: string[] };
 }
 
 export class ApiError extends Error {
@@ -85,12 +168,12 @@ export async function api<T = { ok: true }>(
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
     });
   } catch {
-    throw new ApiError(0, 'The server cannot be reached. Check your connection.');
+    throw new ApiError(0, t('The server cannot be reached. Check your connection.'));
   }
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     if (response.status === 401 && path !== '/login') window.dispatchEvent(new Event(SIGNED_OUT));
-    throw new ApiError(response.status, data?.error ?? `The server answered ${response.status}.`);
+    throw new ApiError(response.status, data?.error ? t(data.error) : `HTTP ${response.status}`);
   }
   return data as T;
 }

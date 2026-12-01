@@ -5,6 +5,7 @@ export interface Nfo {
   overview?: string;
   rating?: number;
   genres?: string[];
+  imdbId?: string;
 }
 
 function decodeEntities(text: string): string {
@@ -42,5 +43,9 @@ export function parseNfo(xml: string): Nfo {
   if (rating > 0 && rating <= 10) result.rating = rating;
   const genres = values(body, 'genre');
   if (genres.length) result.genres = genres;
+  const imdb =
+    /<uniqueid[^>]*type=["']imdb["'][^>]*>\s*(tt\d{7,9})\s*</i.exec(body) ??
+    /<(?:imdbid|imdb_id|id)>\s*(tt\d{7,9})\s*</i.exec(body);
+  if (imdb) result.imdbId = imdb[1]!.toLowerCase();
   return result;
 }

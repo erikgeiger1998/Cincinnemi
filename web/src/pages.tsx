@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
 import { api, type Card, type Detail, type Home, type User } from './api.ts';
-import { Art, Facts, Hero, Icon, Link, Notice, Row, Spinner, Tile } from './components.tsx';
-import { episodeCode, length, progressOf } from './format.ts';
+import { Art, Facts, Hero, Icon, Link, ListButton, Notice, Row, Spinner, Tile } from './components.tsx';
+import { episodeCode, length, progressOf, timeLeft } from './format.ts';
 import { navigate, useApi } from './hooks.ts';
+import { t } from './i18n.ts';
+import { MatchForm } from './match.tsx';
 
 function Failed({ error, retry }: { error: string; retry: () => void }) {
   return (
-    <Notice title="That did not load">
+    <Notice title={t('That did not load')}>
       <p>{error}</p>
       <button className="button primary" onClick={retry}>
-        Try again
+        {t('Try again')}
       </button>
     </Notice>
   );
@@ -27,11 +29,11 @@ export function HomePage({ user }: { user: User }) {
   if (!data) return error ? <Failed error={error} retry={reload} /> : <Spinner />;
   if (empty) {
     return (
-      <Notice title="Your library is empty">
-        <p>Titles appear here while the server scans your media folders.</p>
+      <Notice title={t('Your library is empty')}>
+        <p>{t('Titles appear here while the server scans your media folders.')}</p>
         {user.isAdmin && (
-          <Link to="/settings" className="button primary">
-            Check the scan status
+          <Link to="/settings/libraries" className="button primary">
+            {t('Set up libraries')}
           </Link>
         )}
       </Notice>
@@ -41,9 +43,34 @@ export function HomePage({ user }: { user: User }) {
     <>
       <Hero items={data.hero} />
       <div className="rows">
-        {data.rows.map((row) => (
-          <Row key={row.title} title={row.title} items={row.items} wide={row.title === 'Continue watching'} />
-        ))}
+        {data.unmatched > 0 && (
+          <div className="banner">
+            <span>
+              {t('Titles without a cover or description')}: <strong>{data.unmatched}</strong>
+            </span>
+            <Link to="/settings/libraries" className="button small primary">
+              {t('Add their IMDb ID')}
+            </Link>
+          </div>
+        )}
+        {data.rows.map((row) => {
+          const resume = row.key === 'continue';
+          return (
+            <Row
+              key={`${row.key}-${row.title}`}
+              // Category names come from the library, already in the viewer's language.
+              title={row.key === 'genre' ? row.title : t(row.title, row.values)}
+              items={row.items}
+              wide={resume}
+              ranked={row.key === 'top'}
+              onRemove={
+                resume
+                  ? (card) => api(`/items/${card.id}/hide`, { method: 'POST' }).then(reload, reload)
+                  : undefined
+              }
+            />
+          );
+        })}
       </div>
     </>
   );
@@ -73,22 +100,50 @@ export function BrowsePage({ kind }: { kind: 'movies' | 'shows' }) {
   return (
     <main className="page">
       <div className="page-head">
-        <h1>{kind === 'movies' ? 'Movies' : 'TV shows'}</h1>
+        <h1>{t(kind === 'movies' ? 'Movies' : 'TV shows')}</h1>
         {genres.length > 0 && (
-          <select value={genre} onChange={(e) => setGenre(e.target.value)} aria-label="Genre">
-            <option value="">All genres</option>
+          <select value={genre} onChange={(e) => setGenre(e.target.value)} aria-label={t('Genre')}>
+            <option value="">{t('All genres')}</option>
             {genres.map((name) => (
               <option key={name}>{name}</option>
             ))}
           </select>
         )}
-        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Sort by">
-          <option value="title">A to Z</option>
-          <option value="year">Newest year</option>
-          <option value="rating">Highest rated</option>
+        <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('Sort by')}>
+          <option value="title">{t('A to Z')}</option>
+          <option value="year">{t('Newest year')}</option>
+          <option value="rating">{t('Highest rated')}</option>
         </select>
       </div>
-      {items.length ? <Grid items={items} /> : <p className="muted">Nothing here yet.</p>}
+      {!genre && sort === 'title' && genres.length > 1 && (
+        <div className="categories">
+          {genres
+            .map((name) => ({ name, items: data.filter((card) => card.genres.includes(name)) }))
+            .sort((a, b) => b.items.length - a.items.length)
+            .map((category) => (
+              <Row key={category.name} title={category.name} items={category.items.slice(0, 30)} />
+            ))}
+          <h2>{t('All titles')}</h2>
+        </div>
+      )}
+      {items.length ? <Grid items={items} /> : <p className="muted">{t('Nothing here yet.')}</p>}
+    </main>
+  );
+}
+
+export function MyListPage() {
+  const { data, error, reload } = useApi<Card[]>('/my-list');
+  if (!data) return error ? <Failed error={error} retry={reload} /> : <Spinner />;
+  return (
+    <main className="page">
+      <div className="page-head">
+        <h1>{t('My list')}</h1>
+      </div>
+      {data.length ? (
+        <Grid items={data} />
+      ) : (
+        <p className="muted">{t('Add movies and shows with the My list button, and find them here.')}</p>
+      )}
     </main>
   );
 }
@@ -104,14 +159,14 @@ export function SearchPage({ query }: { query: string }) {
   return (
     <main className="page">
       <div className="page-head">
-        <h1>{settled ? `Results for “${settled}”` : 'Search your library'}</h1>
+        <h1>{settled ? t('Results for “{query}”', { query: settled }) : t('Search your library')}</h1>
       </div>
-      {!data ? <Spinner /> : data.length ? <Grid items={data} /> : settled && <p className="muted">No matches.</p>}
+      {!data ? <Spinner /> : data.length ? <Grid items={data} /> : settled && <p className="muted">{t('No matches.')}</p>}
     </main>
   );
 }
 
-export function TitlePage({ id }: { id: string }) {
+export function TitlePage({ id, admin }: { id: string; admin: boolean }) {
   const { data, error, reload } = useApi<Detail>(`/items/${id}`);
   const [season, setSeason] = useState<number | null>(null);
   const [problem, setProblem] = useState('');
@@ -147,30 +202,73 @@ export function TitlePage({ id }: { id: string }) {
         <div className="hero-text">
           <h1>{data.title}</h1>
           <Facts card={data} />
+          {data.kind === 'movie' && progressOf(data) > 0 && (
+            <div className="resume">
+              <span className="progress">
+                <span style={{ width: `${progressOf(data) * 100}%` }} />
+              </span>
+              <small>{timeLeft(data)}</small>
+            </div>
+          )}
           {data.overview && <p className="overview">{data.overview}</p>}
           <div className="actions">
             {target && (
               <Link to={`/watch/${target.id}`} className="button primary">
                 <Icon name="play" />
                 {data.kind === 'show'
-                  ? `${target.position ? 'Resume' : 'Play'} ${episodeCode(target)}`
-                  : target.position
-                    ? 'Resume'
-                    : 'Play'}
+                  ? `${t(target.position ? 'Resume' : 'Play')} ${episodeCode(target)}`
+                  : t(target.position ? 'Resume' : 'Play')}
               </Link>
             )}
             {data.kind === 'movie' && data.position > 0 && (
               <Link to={`/watch/${data.id}?t=0`} className="button">
-                <Icon name="rewind" /> Start over
+                <Icon name="rewind" /> {t('Start over')}
               </Link>
             )}
+            <ListButton card={data} onChange={reload} />
+            {([1, -1] as const).map((value) => (
+              <button
+                key={value}
+                className={data.reaction === value ? 'round on' : 'round'}
+                aria-pressed={data.reaction === value}
+                aria-label={t(value === 1 ? 'I like this' : 'Not for me')}
+                title={t(value === 1 ? 'I like this' : 'Not for me')}
+                onClick={() =>
+                  api(`/items/${data.id}/reaction`, { body: { value: data.reaction === value ? 0 : value } }).then(
+                    reload,
+                    (e: Error) => setProblem(e.message),
+                  )
+                }
+              >
+                <Icon name={value === 1 ? 'up' : 'down'} />
+              </button>
+            ))}
             <button className="button" onClick={() => mark(data.id, !watched)}>
-              <Icon name="check" /> {watched ? 'Mark as unwatched' : 'Mark as watched'}
+              <Icon name="check" /> {t(watched ? 'Mark as unwatched' : 'Mark as watched')}
             </button>
           </div>
           {problem && <p className="error">{problem}</p>}
+          {data.cast.length > 0 && (
+            <p className="people-line">
+              <span className="muted">{t('Cast')}:</span> {data.cast.slice(0, 6).join(', ')}
+            </p>
+          )}
+          {data.directors.length > 0 && (
+            <p className="people-line">
+              <span className="muted">{t(data.kind === 'show' ? 'Created by' : 'Director')}:</span>{' '}
+              {data.directors.join(', ')}
+            </p>
+          )}
+          {admin && (
+            <details className="fix" open={!data.overview || !data.poster}>
+              <summary>
+                {t(!data.overview || !data.poster ? 'Cover or description missing' : 'Wrong details?')}
+              </summary>
+              <MatchForm id={data.id} title={data.title} onDone={reload} />
+            </details>
+          )}
           {data.subtitles && data.subtitles.length > 0 && (
-            <p className="muted">Subtitles: {data.subtitles.join(', ')}</p>
+            <p className="muted">{t('Subtitles: {list}', { list: data.subtitles.join(', ') })}</p>
           )}
         </div>
       </header>
@@ -180,7 +278,7 @@ export function TitlePage({ id }: { id: string }) {
           <div className="tabs">
             {seasons.map((number) => (
               <button key={number} aria-pressed={number === selected} onClick={() => setSeason(number)}>
-                {number === 0 ? 'Specials' : `Season ${number}`}
+                {number === 0 ? t('Specials') : t('Season {n}', { n: number })}
               </button>
             ))}
           </div>
@@ -191,7 +289,7 @@ export function TitlePage({ id }: { id: string }) {
                 <li key={e.id}>
                   <Link to={`/watch/${e.id}`} className="episode">
                     <div className="frame">
-                      <Art src={e.backdrop} title={`Episode ${e.episode}`} />
+                      <Art src={e.backdrop} title={t('Episode {n}', { n: e.episode! })} />
                       {progressOf(e) > 0 && (
                         <span className="progress">
                           <span style={{ width: `${progressOf(e) * 100}%` }} />
@@ -202,15 +300,15 @@ export function TitlePage({ id }: { id: string }) {
                       <h3>
                         {e.episode}. {e.title}
                       </h3>
-                      <small>{length(e.duration)}</small>
+                      <small>{e.position ? timeLeft(e) : length(e.duration)}</small>
                       {e.overview && <p>{e.overview}</p>}
                     </div>
                   </Link>
                   <button
                     className={e.watched ? 'round on' : 'round'}
                     aria-pressed={e.watched}
-                    aria-label={`Episode ${e.episode} watched`}
-                    title={e.watched ? 'Mark as unwatched' : 'Mark as watched'}
+                    aria-label={t('Episode {n} watched', { n: e.episode! })}
+                    title={t(e.watched ? 'Mark as unwatched' : 'Mark as watched')}
                     onClick={() => mark(e.id, !e.watched)}
                   >
                     <Icon name="check" />
@@ -219,6 +317,11 @@ export function TitlePage({ id }: { id: string }) {
               ))}
           </ol>
         </main>
+      )}
+      {data.similar.length > 0 && (
+        <div className="similar">
+          <Row title={t('More like this')} items={data.similar} />
+        </div>
       )}
     </>
   );

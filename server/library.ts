@@ -26,18 +26,52 @@ export interface ItemRow {
   added_at: number;
   position: number | null;
   watched: number | null;
+  hidden: number | null;
   show_title: string | null;
   show_poster: string | null;
   show_backdrop: string | null;
+  listed_at: number | null;
+  reaction: number | null;
+  people: string | null;
+  chapters: string | null;
 }
 
-/** Every query binds the viewer's id first, for their own watch progress. */
+/**
+ * Every query binds the viewer's id once. It selects their watch progress, list, ratings
+ * and the language their profile shows titles in.
+ */
 const SELECT = `
-  SELECT items.*, progress.position, progress.watched,
-    show.title AS show_title, show.poster AS show_poster, show.backdrop AS show_backdrop
+  WITH viewer AS (
+    SELECT id, COALESCE(json_extract(preferences, '$.appLanguage'), '') AS language
+    FROM users WHERE id = ?
+  )
+  SELECT items.*, progress.position, progress.watched, progress.hidden,
+    COALESCE(text.title, items.title) AS title,
+    COALESCE(text.overview, items.overview) AS overview,
+    COALESCE(text.genres, items.genres) AS genres,
+    COALESCE(show_text.title, show.title) AS show_title,
+    show.poster AS show_poster, show.backdrop AS show_backdrop,
+    my_list.added_at AS listed_at, reactions.value AS reaction
   FROM items
-  LEFT JOIN progress ON progress.item_id = items.id AND progress.user_id = ?
-  LEFT JOIN items AS show ON show.id = items.parent_id`;
+  CROSS JOIN viewer
+  LEFT JOIN progress ON progress.item_id = items.id AND progress.user_id = viewer.id
+  LEFT JOIN my_list ON my_list.item_id = items.id AND my_list.user_id = viewer.id
+  LEFT JOIN reactions ON reactions.item_id = items.id AND reactions.user_id = viewer.id
+  LEFT JOIN items AS show ON show.id = items.parent_id
+  LEFT JOIN translations AS text ON text.item_id = items.id AND text.language = viewer.language
+  LEFT JOIN translations AS show_text ON show_text.item_id = show.id AND show_text.language = viewer.language`;
+
+const TOP_DAYS = 30;
+const CATEGORY_ROWS = 14;
+const TITLES = `WHERE items.kind IN ('movie', 'show')`;
+
+export interface Row {
+  /** Tells the interface how to name and draw the row. */
+  key: 'continue' | 'list' | 'top' | 'new-movies' | 'new-shows' | 'because' | 'rated' | 'again' | 'genre';
+  title: string;
+  values?: Record<string, string>;
+  items: Card[];
+}
 
 export const WATCHED_AT = 0.92;
 const RESUME_AFTER = 30;
@@ -59,6 +93,8 @@ export function toCard(row: ItemRow) {
     backdrop: backdrop ? `/api/images/${row.id}/backdrop?v=${version(backdrop)}` : null,
     position: row.position ?? 0,
     watched: row.watched === 1,
+    inList: row.listed_at !== null,
+    reaction: row.reaction ?? 0,
     showId: row.parent_id,
     showTitle: row.show_title,
     season: row.season,
@@ -82,7 +118,8 @@ export class Library {
   }
 
   #query(userId: number, tail: string, ...params: (string | number)[]): ItemRow[] {
-    return this.#db.prepare(`${SELECT} ${tail}`).all(userId, ...params) as unknown as ItemRow[];
+    const rows = this.#db.prepare(`${SELECT} ${tail}`).all(userId, ...params);
+    return rows as unknown as ItemRow[];
   }
 
   item(userId: number, id: number): ItemRow | undefined {
@@ -90,24 +127,25 @@ export class Library {
   }
 
   list(userId: number, kind: 'movie' | 'show'): Card[] {
-    return this.#query(
-      userId,
-      `WHERE items.kind = ? ORDER BY lower(CASE
-         WHEN items.title LIKE 'The %' THEN substr(items.title, 5) ELSE items.title END)`,
-      kind,
-    ).map(toCard);
+    const sortKey = (card: Card) => card.title.replace(/^(the|a|az) /i, '');
+    return this.#query(userId, 'WHERE items.kind = ?', kind)
+      .map(toCard)
+      .sort((a, b) => sortKey(a).localeCompare(sortKey(b), undefined, { numeric: true }));
   }
 
   search(userId: number, text: string): Card[] {
     const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
+    // Matches the title as filed as well as the title in the viewer's language.
+    const matches = `(items.title LIKE ? ESCAPE '\\' OR text.title LIKE ? ESCAPE '\\')`;
+    // Genres, actors and directors find movies and shows too.
     return this.#query(
       userId,
-      `WHERE (items.kind != 'episode' AND (items.title LIKE ? ESCAPE '\\' OR items.genres LIKE ? ESCAPE '\\'))
-          OR (items.kind = 'episode' AND items.title LIKE ? ESCAPE '\\')
-       ORDER BY items.kind = 'episode', items.title LIMIT 60`,
-      pattern,
-      pattern,
-      pattern,
+      `WHERE (items.kind != 'episode' AND (${matches}
+          OR COALESCE(text.genres, items.genres) LIKE ? ESCAPE '\\'
+          OR EXISTS (SELECT 1 FROM json_tree(items.people) WHERE type = 'text' AND value LIKE ? ESCAPE '\\')))
+          OR (items.kind = 'episode' AND ${matches})
+       ORDER BY items.kind = 'episode', COALESCE(text.title, items.title) LIMIT 60`,
+      pattern, pattern, pattern, pattern, pattern, pattern,
     ).map(toCard);
   }
 
@@ -151,9 +189,10 @@ export class Library {
     const cards: Card[] = [];
     for (const row of recent) {
       if (row.kind === 'movie') {
-        if ((row.position ?? 0) >= RESUME_AFTER) cards.push(toCard(row));
+        if (!row.hidden && (row.position ?? 0) >= RESUME_AFTER) cards.push(toCard(row));
       } else if (row.parent_id && !shows.has(row.parent_id)) {
         shows.add(row.parent_id);
+        if (row.hidden) continue;
         if ((row.position ?? 0) >= RESUME_AFTER) cards.push(toCard(row));
         else if (!row.position && row.watched) {
           const next = this.nextEpisode(userId, row);
@@ -165,39 +204,132 @@ export class Library {
     return cards;
   }
 
+  myList(userId: number): Card[] {
+    return this.#query(userId, 'WHERE my_list.added_at IS NOT NULL ORDER BY my_list.added_at DESC, items.id DESC').map(toCard);
+  }
+
+  setListed(userId: number, itemId: number, listed: boolean): void {
+    if (listed) {
+      this.#db
+        .prepare('INSERT OR IGNORE INTO my_list (user_id, item_id, added_at) VALUES (?, ?, ?)')
+        .run(userId, itemId, Date.now());
+    } else this.#db.prepare('DELETE FROM my_list WHERE user_id = ? AND item_id = ?').run(userId, itemId);
+  }
+
+  setReaction(userId: number, itemId: number, value: -1 | 0 | 1): void {
+    if (value === 0) {
+      this.#db.prepare('DELETE FROM reactions WHERE user_id = ? AND item_id = ?').run(userId, itemId);
+    } else {
+      this.#db
+        .prepare(
+          `INSERT INTO reactions (user_id, item_id, value) VALUES (?, ?, ?)
+           ON CONFLICT(user_id, item_id) DO UPDATE SET value = excluded.value`,
+        )
+        .run(userId, itemId, value);
+    }
+  }
+
+  /** Titles that share genres, actors or directors with one title, closest first. */
+  #similar(source: ItemRow, titles: ItemRow[]): ItemRow[] {
+    const features = (row: ItemRow) => {
+      const people = JSON.parse(row.people ?? '{}') as { cast?: string[]; directors?: string[] };
+      return {
+        genres: new Set(row.genres ? (JSON.parse(row.genres) as string[]) : []),
+        people: new Set([...(people.cast ?? []), ...(people.directors ?? [])]),
+      };
+    };
+    const wanted = features(source);
+    return titles
+      .filter((row) => row.id !== source.id && row.reaction !== -1)
+      .map((row) => {
+        const other = features(row);
+        const shared = (a: Set<string>, b: Set<string>) => [...a].filter((x) => b.has(x)).length;
+        return { row, score: shared(wanted.genres, other.genres) * 2 + shared(wanted.people, other.people) * 3 };
+      })
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => b.score - a.score || (b.row.rating ?? 0) - (a.row.rating ?? 0))
+      .map((entry) => entry.row);
+  }
+
+  similar(userId: number, source: ItemRow): Card[] {
+    return this.#similar(source, this.#query(userId, TITLES)).slice(0, 12).map(toCard);
+  }
+
+  /** The movies and shows most people on this server watched lately. */
+  #popular(): number[] {
+    const rows = this.#db
+      .prepare(
+        `SELECT COALESCE(items.parent_id, items.id) AS id, COUNT(DISTINCT progress.user_id) AS viewers,
+           MAX(progress.updated_at) AS latest
+         FROM progress JOIN items ON items.id = progress.item_id
+         WHERE progress.updated_at > ? GROUP BY 1 ORDER BY viewers DESC, latest DESC LIMIT 10`,
+      )
+      .all(Date.now() - TOP_DAYS * 86_400_000) as { id: number }[];
+    return rows.map((row) => row.id);
+  }
+
   home(userId: number) {
-    const recent = (kind: string) =>
-      this.#query(userId, 'WHERE items.kind = ? ORDER BY items.added_at DESC, items.id DESC LIMIT 24', kind).map(
-        toCard,
-      );
-    const movies = recent('movie');
-    const shows = recent('show');
-    const titles = this.#query(
-      userId,
-      `WHERE items.kind IN ('movie', 'show') ORDER BY items.added_at DESC LIMIT 2000`,
-    ).map(toCard);
+    // Newest first; every row below keeps this order unless it sorts its own way.
+    const titles = this.#query(userId, `${TITLES} ORDER BY items.added_at DESC, items.id DESC LIMIT 5000`);
+    const byId = new Map(titles.map((row) => [row.id, row]));
+    const cards = (rows: ItemRow[]) => rows.slice(0, 24).map(toCard);
+    const movies = titles.filter((row) => row.kind === 'movie');
+    const shows = titles.filter((row) => row.kind === 'show');
+    const rows: Row[] = [];
+    const add = (key: Row['key'], title: string, items: Card[], minimum = 1, values?: Row['values']) => {
+      if (items.length >= minimum) rows.push({ key, title, items, ...(values ? { values } : {}) });
+    };
 
-    const rows = [
-      { title: 'Continue watching', items: this.continueWatching(userId) },
-      { title: 'New movies', items: movies },
-      { title: 'New in TV shows', items: shows },
-      {
-        title: 'Highly rated',
-        items: titles.filter((t) => (t.rating ?? 0) >= 7).sort((a, b) => b.rating! - a.rating!).slice(0, 24),
-      },
-    ];
-    const genres = new Map<string, Card[]>();
-    for (const card of titles) {
-      for (const genre of card.genres) genres.set(genre, [...(genres.get(genre) ?? []), card]);
-    }
-    for (const [genre, items] of [...genres].sort((a, b) => b[1].length - a[1].length).slice(0, 6)) {
-      if (items.length >= 4) rows.push({ title: genre, items: items.slice(0, 24) });
+    add('continue', 'Continue watching', this.continueWatching(userId));
+    add('list', 'My list', this.myList(userId).slice(0, 24));
+    const popular = this.#popular().flatMap((id) => byId.get(id) ?? []);
+    add('top', 'Popular on this server', cards(popular), 3);
+    add('new-movies', 'New movies', cards(movies));
+    add('new-shows', 'New in TV shows', cards(shows));
+
+    // Suggestions start from the last title this viewer finished or liked.
+    const seed = this.#db
+      .prepare(
+        `SELECT id FROM (
+           SELECT COALESCE(items.parent_id, items.id) AS id, progress.updated_at AS at
+           FROM progress JOIN items ON items.id = progress.item_id WHERE user_id = ? AND watched = 1
+           UNION ALL SELECT item_id, 0 FROM reactions WHERE user_id = ? AND value = 1
+         ) ORDER BY at DESC LIMIT 1`,
+      )
+      .get(userId, userId) as { id: number } | undefined;
+    const source = seed && byId.get(seed.id);
+    if (source) {
+      const unseen = this.#similar(source, titles).filter((row) => !row.watched);
+      add('because', 'Because you watched {title}', cards(unseen), 2, { title: source.title as string });
     }
 
-    const featured = [...movies, ...shows].filter((card) => card.backdrop);
+    add(
+      'rated',
+      'Highly rated',
+      cards(titles.filter((row) => (row.rating ?? 0) >= 7).sort((a, b) => b.rating! - a.rating!)),
+      2,
+    );
+
+    // One row for each category in the library, the largest first.
+    const genres = new Map<string, ItemRow[]>();
+    for (const row of titles) {
+      for (const genre of row.genres ? (JSON.parse(row.genres) as string[]) : []) {
+        const list = genres.get(genre);
+        if (list) list.push(row);
+        else genres.set(genre, [row]);
+      }
+    }
+    const ordered = [...genres].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+    for (const [genre, list] of ordered.slice(0, CATEGORY_ROWS)) add('genre', genre, cards(list));
+
+    add('again', 'Watch again', cards(movies.filter((row) => row.watched === 1 && !row.position)));
+
+    const featured = [...movies.slice(0, 12), ...shows.slice(0, 12)]
+      .map(toCard)
+      .filter((card) => card.backdrop && card.reaction !== -1);
     return {
-      hero: (featured.length ? featured : [...movies, ...shows]).slice(0, 5),
-      rows: rows.filter((row) => row.items.length),
+      hero: (featured.length ? featured : cards(titles)).slice(0, 5),
+      rows,
     };
   }
 
@@ -207,7 +339,7 @@ export class Library {
     this.#db
       .prepare(
         `INSERT INTO progress (user_id, item_id, position, watched, updated_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(user_id, item_id) DO UPDATE SET position = excluded.position,
+         ON CONFLICT(user_id, item_id) DO UPDATE SET position = excluded.position, hidden = 0,
            watched = MAX(watched, excluded.watched), updated_at = excluded.updated_at`,
       )
       .run(userId, item.id, finished ? 0 : Math.min(position, duration || position), finished ? 1 : 0, Date.now());
@@ -219,10 +351,17 @@ export class Library {
       .prepare(
         `INSERT INTO progress (user_id, item_id, position, watched, updated_at)
          SELECT ?, id, 0, ?, ? FROM items WHERE (id = ? OR parent_id = ?) AND kind != 'show'
-         ON CONFLICT(user_id, item_id) DO UPDATE SET position = 0,
+         ON CONFLICT(user_id, item_id) DO UPDATE SET position = 0, hidden = 0,
            watched = excluded.watched, updated_at = excluded.updated_at`,
       )
       .run(userId, watched ? 1 : 0, Date.now(), id, id);
+  }
+
+  /** Takes a movie, or a whole show, out of "Continue watching" without losing progress. */
+  hideFromContinue(userId: number, item: ItemRow): void {
+    this.#db
+      .prepare('UPDATE progress SET hidden = 1 WHERE user_id = ? AND item_id IN (SELECT id FROM items WHERE id = ? OR parent_id = ?)')
+      .run(userId, item.id, item.parent_id ?? item.id);
   }
 
   counts() {

@@ -1,10 +1,12 @@
-import { lazy, StrictMode, Suspense, useEffect, useState } from 'react';
+import { Fragment, lazy, StrictMode, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { SettingsPage, SignInPage } from './account.tsx';
-import { api, SIGNED_OUT, type User } from './api.ts';
+import { SIGNED_OUT, type Profile, type User } from './api.ts';
 import { Icon, Link, Notice, Spinner } from './components.tsx';
 import { navigate, useApi, useLocation } from './hooks.ts';
-import { BrowsePage, HomePage, SearchPage, TitlePage } from './pages.tsx';
+import { setLanguage, t } from './i18n.ts';
+import { BrowsePage, HomePage, MyListPage, SearchPage, TitlePage } from './pages.tsx';
+import { ProfileMenu, ProfilesPage, SignInPage } from './profiles.tsx';
+import { SettingsPage } from './settings.tsx';
 import './styles.css';
 
 // The player brings the streaming library with it, so it loads on first use.
@@ -13,10 +15,11 @@ const Player = lazy(() => import('./Player.tsx'));
 interface Status {
   setupRequired: boolean;
   user: User | null;
+  profiles: Profile[];
   tmdb: boolean;
 }
 
-function Nav({ url }: { url: URL }) {
+function Nav({ url, children }: { url: URL; children: ReactNode }) {
   const path = url.pathname;
   const [solid, setSolid] = useState(false);
   useEffect(() => {
@@ -36,21 +39,22 @@ function Nav({ url }: { url: URL }) {
         Cinci<span>nnemi</span>
       </Link>
       <div className="links">
-        {link('/', 'Home')}
-        {link('/movies', 'Movies')}
-        {link('/shows', 'TV shows')}
+        {link('/', t('Home'))}
+        {link('/movies', t('Movies'))}
+        {link('/shows', t('TV shows'))}
+        {link('/my-list', t('My list'))}
       </div>
       <label className="search">
         <Icon name="search" />
         <input
           type="search"
-          placeholder="Search"
-          aria-label="Search"
+          placeholder={t('Search')}
+          aria-label={t('Search')}
           value={path === '/search' ? (url.searchParams.get('q') ?? '') : ''}
           onChange={(e) => navigate(`/search?q=${encodeURIComponent(e.target.value)}`, path === '/search')}
         />
       </label>
-      {link('/settings', 'Settings')}
+      {children}
     </nav>
   );
 }
@@ -59,7 +63,7 @@ function Nav({ url }: { url: URL }) {
 function Credits() {
   return (
     <footer className="credit">
-      <h2>Credits</h2>
+      <h2>{t('Credits')}</h2>
       <a href="https://www.themoviedb.org" target="_blank" rel="noreferrer">
         <img src="/tmdb-logo.svg" alt="TMDB" width="108" height="14" />
       </a>
@@ -71,64 +75,87 @@ function Credits() {
 function App() {
   const { data, error, reload } = useApi<Status>('/status');
   const url = useLocation();
+  const [adding, setAdding] = useState(false);
 
   useEffect(() => {
+    // Another tab may have switched profiles while this one was in the background.
+    const visible = () => document.visibilityState === 'visible' && reload();
     window.addEventListener(SIGNED_OUT, reload);
-    return () => window.removeEventListener(SIGNED_OUT, reload);
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      window.removeEventListener(SIGNED_OUT, reload);
+      document.removeEventListener('visibilitychange', visible);
+    };
   }, [reload]);
+
+  // Chosen before anything is drawn, so that every screen below uses it.
+  const interfaceLanguage = setLanguage(data?.user?.preferences.appLanguage);
 
   if (!data) {
     if (!error) return <Spinner />;
     return (
-      <Notice title="Cincinnemi is not answering">
+      <Notice title={t('Cincinnemi is not answering')}>
         <p>{error}</p>
         <button className="button primary" onClick={reload}>
-          Try again
+          {t('Try again')}
         </button>
       </Notice>
     );
   }
-  const { user } = data;
-  if (!user) return <SignInPage setup={data.setupRequired} onDone={reload} />;
+  const { user, profiles } = data;
+  if (!user) {
+    const done = () => {
+      setAdding(false);
+      reload();
+    };
+    return profiles.length && !adding && !data.setupRequired ? (
+      <ProfilesPage profiles={profiles} onDone={done} onAdd={() => setAdding(true)} reload={reload} />
+    ) : (
+      <SignInPage
+        setup={data.setupRequired}
+        onDone={done}
+        onBack={profiles.length ? () => setAdding(false) : undefined}
+      />
+    );
+  }
 
   const [, section, id] = url.pathname.split('/');
   if (section === 'watch' && id && /^\d+$/.test(id)) {
     const t = url.searchParams.get('t');
     return (
       <Suspense fallback={<Spinner />}>
-        <Player key={id} id={id} startAt={t === null ? null : Number(t) || 0} />
+        <Player key={`${user.id}-${id}`} id={id} userId={user.id} startAt={t === null ? null : Number(t) || 0} />
       </Suspense>
     );
   }
 
   return (
-    <>
-      <Nav url={url} />
+    // Switching profiles or language starts every page afresh.
+    <Fragment key={`${user.id}-${interfaceLanguage}`}>
+      <Nav url={url}>
+        <ProfileMenu user={user} profiles={profiles} onChange={reload} />
+      </Nav>
       {!section ? (
         <HomePage user={user} />
       ) : section === 'movies' || section === 'shows' ? (
         <BrowsePage key={section} kind={section} />
+      ) : section === 'my-list' ? (
+        <MyListPage />
       ) : section === 'search' ? (
         <SearchPage query={url.searchParams.get('q') ?? ''} />
       ) : section === 'title' && id && /^\d+$/.test(id) ? (
-        <TitlePage key={id} id={id} />
+        <TitlePage key={id} id={id} admin={user.isAdmin} />
       ) : section === 'settings' ? (
-        <SettingsPage
-          user={user}
-          onSignedOut={() => {
-            navigate('/', true);
-            reload();
-          }}
-        />
+        <SettingsPage user={user} section={id ?? ''} onChange={reload} />
       ) : (
-        <Notice title="Page not found">
+        <Notice title={t('Page not found')}>
           <Link to="/" className="button primary">
-            Go home
+            {t('Go home')}
           </Link>
         </Notice>
       )}
       {data.tmdb && <Credits />}
-    </>
+    </Fragment>
   );
 }
 
