@@ -35,6 +35,7 @@ const fake = (async (input: URL | string) => {
   if (path === '/movie/1') {
     return Response.json({
       id: 1, title: language === 'ro-RO' ? 'Obsesia' : hungarian ? 'Szemtől szemben' : 'Heat', release_date: '1995-12-15', imdb_id: 'tt0113277',
+      original_title: 'Étoile Brûlante',
       overview: hungarian ? '' : 'A heist.', vote_average: 7.9, genres: [{ name: 'Crime' }],
       poster_path: '/p1.jpg', backdrop_path: '/b1.jpg',
       images: {
@@ -53,7 +54,7 @@ const fake = (async (input: URL | string) => {
   if (path === '/tv/7') {
     const name = hungarian ? '1. évad' : 'Season 1';
     return Response.json({
-      id: 7, name: 'Some Show', overview: 'Episodes.', poster_path: '/s.jpg',
+      id: 7, name: 'Some Show', original_name: 'Eredeti Műsor', overview: 'Episodes.', poster_path: '/s.jpg',
       seasons: [{ season_number: 1, name, overview: `About ${name}`, poster_path: `/season-${language}.jpg` }],
     });
   }
@@ -167,6 +168,34 @@ describe('automatic details', () => {
     const library = new Library(db);
     assert.deepEqual(library.search(1, 'michael maker').map((c) => c.id), [film('Heat').id]);
     assert.deepEqual(library.search(1, 'directors'), [], 'field names are not content');
+  });
+
+  test('searching ignores accents and capitals, and knows original titles', () => {
+    const library = new Library(db);
+    const heat = film('Heat').id;
+    const found = (user: number, text: string) => library.search(user, text).map((c) => c.id);
+    for (const text of ['szemtol szemben', 'SZEMTŐL', 'etoile brulante', 'Étoile']) {
+      assert.deepEqual(found(1, text), [heat], text);
+    }
+    assert.deepEqual(found(3, 'brul'), [heat], 'part of the original title is enough');
+    assert.deepEqual(found(2, 'obsésia'), [heat], 'the title in the viewer’s own language');
+    assert.equal(library.search(3, 'eredeti musor')[0]!.title, 'Some Show');
+    assert.deepEqual(found(3, 'héat'), [heat], 'accents typed by mistake are ignored as well');
+    assert.deepEqual(found(1, 'mîchael màker'), [heat], 'names of people too');
+    assert.deepEqual(found(1, '\u0301'), [], 'an accent alone is not a search');
+    assert.deepEqual(found(1, '%'), [], 'signs are only themselves');
+  });
+
+  test('titles from before original names were kept learn them once', async () => {
+    db.exec('UPDATE items SET original_title = NULL');
+    requests.length = 0;
+    await scanner.scan();
+    assert.deepEqual(scanner.status.problems, []);
+    assert.deepEqual(requests.sort(), ['/3/movie/1', '/3/tv/7']);
+    assert.equal(film('Heat').original_title, 'Étoile Brûlante');
+    requests.length = 0;
+    await scanner.scan();
+    assert.deepEqual(requests, []);
   });
 
   test('a title that cannot be found waits for an IMDb ID', async () => {

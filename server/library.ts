@@ -1,5 +1,6 @@
 import type { Db } from './db.ts';
 import type { AudioTrack, SubtitleTrack } from './media.ts';
+import { fold } from './names.ts';
 
 export interface ItemRow {
   id: number;
@@ -153,19 +154,19 @@ export class Library {
   }
 
   search(userId: number, text: string): Card[] {
-    const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
-    // Matches the title as filed as well as the title in the viewer's language.
-    const matches = `(items.title LIKE ? ESCAPE '\\' OR text.title LIKE ? ESCAPE '\\')`;
+    // Accents and differences of case do not count, in the query or in what it finds.
+    const wanted = fold(text);
+    if (!wanted) return [];
+    const has = (value: string) => `instr(fold(${value}), ?) > 0`;
+    // A title is found by its name in the viewer's language, as filed, or in its own language.
+    const named = `(${has('items.title')} OR ${has('text.title')} OR ${has('items.original_title')})`;
     // Genres, actors and directors find movies and shows too.
-    return this.#query(
-      userId,
-      `WHERE (items.kind != 'episode' AND (${matches}
-          OR COALESCE(text.genres, items.genres) LIKE ? ESCAPE '\\'
-          OR EXISTS (SELECT 1 FROM json_tree(items.people) WHERE type = 'text' AND value LIKE ? ESCAPE '\\')))
-          OR (items.kind = 'episode' AND ${matches})
-       ORDER BY items.kind = 'episode', COALESCE(text.title, items.title) LIMIT 60`,
-      pattern, pattern, pattern, pattern, pattern, pattern,
-    ).map(toCard);
+    const tail = `WHERE (items.kind != 'episode' AND (${named}
+          OR ${has('COALESCE(text.genres, items.genres)')}
+          OR EXISTS (SELECT 1 FROM json_tree(items.people) WHERE type = 'text' AND ${has('value')})))
+          OR (items.kind = 'episode' AND ${named})
+       ORDER BY items.kind = 'episode', fold(COALESCE(text.title, items.title)) LIMIT 60`;
+    return this.#query(userId, tail, ...Array<string>(tail.split('?').length - 1).fill(wanted)).map(toCard);
   }
 
   episodes(userId: number, showId: number): ItemRow[] {

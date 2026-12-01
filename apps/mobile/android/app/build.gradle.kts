@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "org.cincinnemi.cincinnemi"
+    namespace = "com.ggproduction.cincinnemi"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,7 +15,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "org.cincinnemi.app"
+        applicationId = "com.ggproduction.cincinnemi"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

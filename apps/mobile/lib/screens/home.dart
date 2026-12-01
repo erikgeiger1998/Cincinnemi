@@ -223,51 +223,50 @@ class _Feed extends StatelessWidget {
             ),
           ],
         );
-      return RefreshIndicator(
-        color: amber,
-        backgroundColor: panel,
-        onRefresh: reload,
-        child: ListView(
-          padding: const EdgeInsets.only(bottom: 120),
+      final below = MediaQuery.paddingOf(context).top + PinnedBar.height;
+      return PinnedBar(
+        left: 22 + _Inset.of(context),
+        bar: Row(
           children: [
-            Stack(
-              children: [
-                if (hero.isNotEmpty)
-                  _Billboard(api: api, items: hero, onOpen: onOpen),
-                Positioned(
-                  left: 22 + _Inset.of(context),
-                  right: 20,
-                  top: MediaQuery.paddingOf(context).top + 8,
-                  child: Row(
-                    children: [
-                      const Logo(),
-                      const Spacer(),
-                      Framed(
-                        onTap: onProfile,
-                        label: user.name,
-                        child: Avatar(user.avatar, size: 36),
-                      ),
-                    ],
+            // A swipe that starts on the name still scrolls the page.
+            const IgnorePointer(child: Logo()),
+            const Spacer(),
+            Framed(
+              onTap: onProfile,
+              label: user.name,
+              child: Avatar(user.avatar, size: 36),
+            ),
+          ],
+        ),
+        child: RefreshIndicator(
+          color: amber,
+          backgroundColor: panel,
+          edgeOffset: below,
+          onRefresh: reload,
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 120),
+            children: [
+              if (hero.isNotEmpty)
+                _Billboard(api: api, items: hero, onOpen: onOpen)
+              else
+                SizedBox(height: below),
+              for (final row in rows)
+                Padding(
+                  padding: EdgeInsets.only(left: _Inset.of(context)),
+                  child: PosterRow(
+                    api: api,
+                    // Category names arrive already in the viewer's language.
+                    title: row.key == 'genre'
+                        ? row.title
+                        : tr(row.title, row.values),
+                    items: row.items,
+                    wide: row.key == 'continue',
+                    ranked: row.key == 'top',
+                    onOpen: (item) => onOpen(item, play: row.key == 'continue'),
                   ),
                 ),
-              ],
-            ),
-            for (final row in rows)
-              Padding(
-                padding: EdgeInsets.only(left: _Inset.of(context)),
-                child: PosterRow(
-                  api: api,
-                  // Category names arrive already in the viewer's language.
-                  title: row.key == 'genre'
-                      ? row.title
-                      : tr(row.title, row.values),
-                  items: row.items,
-                  wide: row.key == 'continue',
-                  ranked: row.key == 'top',
-                  onOpen: (item) => onOpen(item, play: row.key == 'continue'),
-                ),
-              ),
-          ],
+            ],
+          ),
         ),
       );
     },

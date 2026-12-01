@@ -43,6 +43,98 @@ class Logo extends StatelessWidget {
   }
 }
 
+/// A bar that stays at the top while the page scrolls beneath it. It is clear over
+/// the opening picture and darkens once the page moves under it.
+class PinnedBar extends StatefulWidget {
+  const PinnedBar({
+    super.key,
+    required this.bar,
+    required this.child,
+    this.left = 22,
+  });
+  final Widget bar;
+
+  /// The page, which scrolls up and down.
+  final Widget child;
+  final double left;
+
+  /// How far the bar reaches below the status bar.
+  static const height = 58.0;
+
+  @override
+  State<PinnedBar> createState() => _PinnedBarState();
+}
+
+class _PinnedBarState extends State<PinnedBar> {
+  final _shade = ValueNotifier<double>(0);
+
+  bool _follow(ScrollNotification scroll) {
+    // Rows that scroll sideways inside the page do not count.
+    if (scroll.depth == 0 && scroll.metrics.axis == Axis.vertical) {
+      _shade.value = (scroll.metrics.pixels / 80).clamp(0.0, 1.0);
+    }
+    return false;
+  }
+
+  @override
+  void dispose() {
+    _shade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollNotification>(
+        onNotification: _follow,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            widget.child,
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: ValueListenableBuilder<double>(
+                      valueListenable: _shade,
+                      // While clear, touches reach the page underneath.
+                      builder: (_, shade, _) => IgnorePointer(
+                        ignoring: shade < 0.5,
+                        child: Opacity(
+                          opacity: shade,
+                          child: const DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [ink, Color(0xF2121014), Color(0x00121014)],
+                                stops: [0, 0.78, 1],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      widget.left,
+                      MediaQuery.paddingOf(context).top + 8,
+                      20,
+                      14,
+                    ),
+                    child: widget.bar,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
 String lengthText(double seconds) {
   final minutes = (seconds / 60).round().clamp(1, 100000);
   return minutes >= 60

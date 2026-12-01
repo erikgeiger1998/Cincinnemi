@@ -94,6 +94,9 @@ export function chooseTrailer(videos: Video[], language: string): string | null 
   return usable.sort((a, b) => score(b) - score(a))[0]?.key ?? null;
 }
 
+/** The name in the title's own language. Empty when there is none, so it is not asked again. */
+const originalName = (result: Result | null) => result?.original_title ?? result?.original_name ?? '';
+
 const yearOf = (result: Result) => Number((result.release_date ?? result.first_air_date ?? '').slice(0, 4)) || null;
 
 /**
@@ -282,12 +285,36 @@ function client(db: Db, config: Config, request: typeof fetch) {
          poster = COALESCE(?, poster), backdrop = COALESCE(?, backdrop),
          tmdb_id = ?, imdb_id = COALESCE(?, imdb_id), tmdb_checked = 1,
          manual_match = MAX(manual_match, ?), people = ?, logo = ?, trailer = ?, collection_id = ?, released = ?,
-         collection_checked = 1 WHERE id = ?`,
+         collection_checked = 1, original_title = ? WHERE id = ?`,
     ).run(
       values.title!, values.year!, values.overview!, values.genres!, values.rating!, poster, backdrop,
       tmdbId, details.imdb_id || null, manual ? 1 : 0, JSON.stringify(people), logo, trailer,
-      details.belongs_to_collection?.id ?? null, date || null, row.id,
+      details.belongs_to_collection?.id ?? null, date || null, originalName(details), row.id,
     );
+  };
+
+  /** Titles looked up before their original names were kept are asked for them once. */
+  const originals = async (problems: string[]): Promise<void> => {
+    const unasked = db
+      .prepare(
+        `SELECT id, kind, tmdb_id FROM items
+         WHERE kind IN ('movie', 'show') AND tmdb_id IS NOT NULL AND original_title IS NULL`,
+      )
+      .all() as { id: number; kind: string; tmdb_id: number }[];
+    const save = db.prepare('UPDATE items SET original_title = ? WHERE id = ?');
+    try {
+      for (const row of unasked) {
+        let details: Details | null = null;
+        try {
+          details = await call<Details>(`/${typeOf(row.kind)}/${row.tmdb_id}`);
+        } catch (error) {
+          if (!(error instanceof TmdbError && error.status === 404)) throw error;
+        }
+        save.run(originalName(details), row.id);
+      }
+    } catch (error) {
+      problems.push(`Original titles: ${(error as Error).message}`);
+    }
   };
 
   /** Learns which films belong together, and fetches each collection's name and artwork. */
@@ -455,7 +482,7 @@ function client(db: Db, config: Config, request: typeof fetch) {
     }
   };
 
-  return { findByImdb, search, apply, episodes, translate, collections };
+  return { findByImdb, search, apply, originals, episodes, translate, collections };
 }
 
 /**
@@ -486,6 +513,7 @@ export async function enrichFromTmdb(
       if (error instanceof TmdbError && error.status === 401) return;
     }
   }
+  await tmdb.originals(problems);
   await tmdb.episodes(problems);
   await tmdb.translate(problems);
   await tmdb.collections(problems);

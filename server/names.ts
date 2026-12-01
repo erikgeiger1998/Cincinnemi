@@ -131,6 +131,17 @@ export const comparable = (title: string) =>
     .replace(/&/g, 'and')
     .replace(/[^\p{L}\p{N}]+/gu, '');
 
+/** Letters that are written with a stroke or joined, and so do not come apart into a plain one. */
+const PLAIN: Record<string, string> = { ø: 'o', đ: 'd', ł: 'l', ß: 'ss', æ: 'ae', œ: 'oe', '’': "'" };
+
+/** Text as it is searched: no accents or differences of case. "Miután" becomes "miutan". */
+export const fold = (text: string) =>
+  text
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[øđłßæœ’]/g, (letter) => PLAIN[letter]!);
+
 /** Finds an IMDb ID in a name or a pasted link, such as "Film (2001) {imdb-tt0123456}". */
 export function findImdbId(text: string): string | null {
   return /(?<![a-z0-9])(tt\d{7,9})(?!\d)/i.exec(text)?.[1]?.toLowerCase() ?? null;

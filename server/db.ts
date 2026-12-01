@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { fold } from './names.ts';
 
 export type Db = DatabaseSync;
 
@@ -184,12 +185,18 @@ export const MIGRATIONS = [
   );
   CREATE INDEX items_collection ON items(collection_id);
   `,
+  `
+  -- A title's name in its own language, to search by. NULL until TMDB has been asked.
+  ALTER TABLE items ADD COLUMN original_title TEXT;
+  `,
 ];
 
 export function openDatabase(dataDir: string): Db {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(join(dataDir, 'cincinnemi.db'));
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+  // SQLite ignores case only for plain English letters, so searching uses this.
+  db.function('fold', { deterministic: true }, (text) => (typeof text === 'string' ? fold(text) : null));
   const { user_version: version } = db.prepare('PRAGMA user_version').get() as {
     user_version: number;
   };

@@ -37,7 +37,7 @@ Current version: 0.5.0. The project is young, so please report problems you find
 - Featured titles, continue watching, new additions, popular titles and highly rated ones
 - A row for every category in your library, on the home page and the movie and show pages
 - My list, ratings, "Because you watched" suggestions and similar titles
-- Search by title, category, actor or director
+- Search by title, original title, category, actor or director, with or without accents
 
 **Watching**
 - Plays files directly when the browser can, and converts only what is needed

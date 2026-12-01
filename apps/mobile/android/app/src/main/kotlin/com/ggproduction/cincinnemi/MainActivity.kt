@@ -1,4 +1,4 @@
-package org.cincinnemi.cincinnemi
+package com.ggproduction.cincinnemi
 
 import io.flutter.embedding.android.FlutterActivity
 

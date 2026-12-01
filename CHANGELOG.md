@@ -2,8 +2,18 @@
 
 ## Unreleased
 
+Added
+- Search also finds films and shows by their original title
+- Search ignores accents, so "miutan" finds "Miután"
+
+Fixed
+- In the phone, tablet and Google TV apps, the name and profile picture stay at the top
+  of the home screen while it scrolls
+
 Changed
 - A new logo, two cinema tickets, on every app icon and start screen and beside the name
+- The Android and iOS apps are now identified as `com.ggproduction.cincinnemi`. They
+  install as a new app, so remove the old one and enter the server address again
 
 ## 0.5.0
 
