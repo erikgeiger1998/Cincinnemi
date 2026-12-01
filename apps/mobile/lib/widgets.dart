@@ -11,23 +11,36 @@ import 'preview.dart';
 import 'theme.dart';
 import 'ui.dart';
 
+/// The name with the two tickets before it. Where someone arrives, [stacked] puts the
+/// whole logo, on its red velvet, above the name instead.
 class Logo extends StatelessWidget {
-  const Logo({super.key, this.size = 30});
+  const Logo({super.key, this.size = 30, this.stacked = false, this.align = CrossAxisAlignment.center});
   final double size;
+  final bool stacked;
+  final CrossAxisAlignment align;
 
   @override
-  Widget build(BuildContext context) => Text.rich(
-    const TextSpan(
-      children: [
+  Widget build(BuildContext context) {
+    final name = Text.rich(
+      const TextSpan(children: [
         TextSpan(text: 'CINCI'),
-        TextSpan(
-          text: 'NNEMI',
-          style: TextStyle(color: amber),
-        ),
-      ],
-    ),
-    style: marquee(size, weight: 900, spacing: size * 0.02),
-  );
+        TextSpan(text: 'NNEMI', style: TextStyle(color: amber)),
+      ]),
+      style: marquee(size, weight: 900, spacing: size * 0.02),
+    );
+    if (stacked) {
+      return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: align, children: [
+        Image.asset('assets/brand/logo.png', width: size * 2.4, height: size * 2.4, excludeFromSemantics: true),
+        SizedBox(height: size * 0.3),
+        name,
+      ]);
+    }
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Image.asset('assets/brand/mark.png', height: size * 1.15, excludeFromSemantics: true),
+      SizedBox(width: size * 0.3),
+      name,
+    ]);
+  }
 }
 
 String lengthText(double seconds) {

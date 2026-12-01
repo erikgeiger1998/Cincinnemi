@@ -33,10 +33,10 @@ export function Rail({ path, user, onChange }: { path: string; user: User; onCha
   return (
     <nav className="rail">
       <p className="rail-logo" aria-hidden="true">
-        C<span>inci</span>
-        <b>
-          n<span>nemi</span>
-        </b>
+        <img src="/mark.svg" alt="" />
+        <span>
+          Cinci<b>nnemi</b>
+        </span>
       </p>
       <button
         className="rail-item"

@@ -40,7 +40,11 @@ function Nav({ url, children }: { url: URL; children: ReactNode }) {
   return (
     <nav className={solid ? 'nav solid' : 'nav'}>
       <Link to="/" className="logo">
-        Cinci<span>nnemi</span>
+        <img src="/mark.svg" alt="" />
+        {/* One element, so the space beside the picture does not split the name. */}
+        <b>
+          Cinci<span>nnemi</span>
+        </b>
       </Link>
       <div className="links">
         {link('/', t('Home'))}

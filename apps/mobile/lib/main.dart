@@ -70,7 +70,7 @@ class _CincinnemiAppState extends State<CincinnemiApp>
 
   Widget _first() {
     if (session.loading)
-      return const Scaffold(body: Center(child: Logo(size: 44)));
+      return const Scaffold(body: Center(child: Logo(size: 44, stacked: true)));
     if (session.api == null) return ConnectScreen(session: session);
     if (session.status == null) {
       return Scaffold(

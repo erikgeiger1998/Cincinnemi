@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Changed
+- A new logo, two cinema tickets, on every app icon and start screen and beside the name
+
 ## 0.5.0
 
 Added

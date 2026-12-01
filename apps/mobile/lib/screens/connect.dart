@@ -55,7 +55,7 @@ class _ConnectScreenState extends State<ConnectScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Logo(size: 54),
+                const Logo(size: 46, stacked: true, align: CrossAxisAlignment.start),
                 const SizedBox(height: 4),
                 const SectionTitle('', padding: EdgeInsets.zero),
                 const SizedBox(height: 34),

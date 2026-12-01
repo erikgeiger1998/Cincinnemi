@@ -1,3 +1,5 @@
+<img src="docs/brand/logo.svg" alt="" width="96" />
+
 # Cincinnemi
 
 A self-hosted media server for your own movies and TV shows. It runs on your hardware,

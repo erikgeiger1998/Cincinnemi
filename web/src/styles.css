@@ -27,6 +27,14 @@ h1, h2, h3 { line-height: 1.15; margin: 0; }
 
 .logo { font-size: 1.35rem; font-weight: 800; letter-spacing: -0.03em; margin: 0; }
 .logo span { color: var(--accent); }
+.nav .logo { display: flex; align-items: center; gap: 0.4em; }
+.nav .logo img { width: auto; height: 1.55em; }
+.nav .logo b { font-weight: inherit; }
+/* Where someone arrives, the whole logo stands above the name. */
+.logo.stacked { display: grid; justify-items: center; gap: 0.5em; font-size: 1.7rem; }
+.logo.stacked img { width: 4.4em; height: 4.4em; }
+.logo.stacked span { color: var(--text); }
+.logo.stacked b { color: var(--accent); }
 
 .nav {
   position: fixed; inset: 0 0 auto; z-index: 20; display: flex; align-items: center; gap: 24px;
@@ -429,11 +437,11 @@ html.tv { font-size: clamp(18px, 1.5vw, 40px); }
   background: linear-gradient(to right, rgb(7 8 12 / 0.9), rgb(7 8 12 / 0));
 }
 .rail:focus-within, .rail:hover { width: 27em; background: linear-gradient(to right, #07080c 52%, rgb(7 8 12 / 0.88) 70%, rgb(7 8 12 / 0)); }
-.rail-logo { position: absolute; top: 1.6em; left: 1.5em; margin: 0; font-size: 1.1em; font-weight: 800; letter-spacing: -0.03em; }
-.rail-logo b { color: var(--accent); }
+.rail-logo { position: absolute; top: 1.4em; left: 1.15em; display: flex; align-items: center; gap: 0.5em; margin: 0; font-size: 1.1em; font-weight: 800; letter-spacing: -0.03em; }
+.rail-logo img { width: auto; height: 2.1em; }
 .rail-logo span { display: none; }
+.rail-logo b { color: var(--accent); }
 .rail:focus-within .rail-logo span, .rail:hover .rail-logo span { display: inline; }
-.rail-logo b span { color: var(--accent); }
 .rail-item {
   display: flex; flex: none; align-items: center; width: 3.2em; height: 2.9em; padding: 0 0.95em; overflow: hidden;
   border-radius: 0.6em; color: var(--muted); font-weight: 600; white-space: nowrap; text-align: left;

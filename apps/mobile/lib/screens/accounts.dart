@@ -247,7 +247,7 @@ class _AccountScreenState extends State<AccountScreen> {
             padding: const EdgeInsets.all(24),
             child: Column(
               children: [
-                const Logo(size: 36),
+                const Logo(size: 36, stacked: true),
                 const SizedBox(height: 32),
                 content,
                 if (_error != null)

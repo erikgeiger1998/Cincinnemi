@@ -8,7 +8,8 @@
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",
   "bgColor": "#090b12",
-  "iconColor": "#ffb53d",
+  "iconColor": "#7a1a2c",
+  "splashBackground": "splash.png",
   "resolution": "1920x1080",
   "disableBackHistoryAPI": true
 }

@@ -7,8 +7,11 @@ import { t } from './i18n.ts';
 import { Field, Form } from './ui.tsx';
 
 const Logo = () => (
-  <p className="logo">
-    Cinci<span>nnemi</span>
+  <p className="logo stacked">
+    <img src="/logo.svg" alt="" />
+    <span>
+      Cinci<b>nnemi</b>
+    </span>
   </p>
 );
 
