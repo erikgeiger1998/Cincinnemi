@@ -1,0 +1,95 @@
+---
+title: Get the apps
+description: Install Cincinnemi on iPhone, iPad, Android, Google TV, LG TV or in a browser. Every app connects to your own server with one address.
+nav: apps
+---
+<section class="page-head">
+  <div class="wrap">
+    <p class="eyebrow">Apps</p>
+    <h1>Get the apps</h1>
+    <p class="lead">Every app does the same thing: it asks for the address of your Cincinnemi server, you choose your profile, and you watch. You need a running server first, and <a href="self-host.html">setting one up</a> takes about an evening.</p>
+  </div>
+</section>
+
+<section class="section" style="padding-top: 24px">
+  <div class="wrap">
+
+    <div class="callout" style="margin-top: 0; margin-bottom: 40px">
+      <p><strong>Need a server first?</strong> On a Windows PC, download the installer from the <a href="{{REPO}}/releases/latest">latest release</a>: it includes everything and runs from the notification area. On Linux, one script does it. <a href="self-host.html">See how to set up a server</a>.</p>
+    </div>
+
+    <div class="platform-row" id="web">
+      <div class="icon"><svg aria-hidden="true"><use href="#i-web"/></svg></div>
+      <div>
+        <h2>Web <span class="badge badge--ready">Ready</span></h2>
+        <p>Open your server's address in Chrome, Edge, Firefox or Safari. On a phone, use <em>Add to Home Screen</em> and it opens like an app, without the browser bars.</p>
+        <p>A television with a web browser can open the same address. Add <code>?tv=1</code> to the end of it for the television layout, with the side menu and remote control navigation.</p>
+        <p class="mini">Example: <code>http://192.168.1.50:8484</code> at home, or <code>https://cinema.example.com</code> on your own domain.</p>
+      </div>
+    </div>
+
+    <div class="platform-row" id="ios">
+      <div class="icon"><svg aria-hidden="true"><use href="#i-phone"/></svg></div>
+      <div>
+        <h2>iPhone &amp; iPad <span class="badge badge--soon">App Store soon</span></h2>
+        <p>A native app for iPhone and iPad (iOS and iPadOS 15 or newer), with the same design as the other apps. Your place and your choices follow you between devices.</p>
+        <p>The app is on its way to the App Store. Until then you can build it yourself on a Mac with Xcode: choose your team under <em>Signing &amp; Capabilities</em>, connect your device and run it. With a free Apple account the app stops opening after seven days and has to be installed again.</p>
+        <div class="btn-row"><a class="btn btn--ghost btn--small" href="{{REPO}}#iphone-ipad-android-and-google-tv">Build instructions</a></div>
+      </div>
+    </div>
+
+    <div class="platform-row" id="android">
+      <div class="icon"><svg aria-hidden="true"><use href="#i-tablet"/></svg></div>
+      <div>
+        <h2>Android <span class="badge badge--ready">APK download</span></h2>
+        <p>Phones and tablets, with the same app as Google TV. Download the APK from the latest release on GitHub, open it, and allow installation from that source when Android asks. The app is also on its way to Google Play.</p>
+        <div class="btn-row">
+          <a class="btn btn--small" href="{{REPO}}/releases/latest"><svg aria-hidden="true"><use href="#i-download"/></svg>Download the APK</a>
+        </div>
+        <p class="mini">An update must be signed like the version already installed. If Android refuses an update, remove the old app first, then install the new one.</p>
+      </div>
+    </div>
+
+    <div class="platform-row" id="google-tv">
+      <div class="icon"><svg aria-hidden="true"><use href="#i-tv"/></svg></div>
+      <div>
+        <h2>Google TV &amp; Android TV <span class="badge badge--ready">APK download</span></h2>
+        <p>The Android app recognises a television and switches to a layout made for the remote: a side menu that opens when you reach the left edge, larger text, and every control reachable with the arrow keys. Hold left or right while watching to wind through a film.</p>
+        <p>To install it, turn on developer options and network debugging on the television, then from a computer:</p>
+        <pre><code>adb connect &lt;tv-address&gt;
+adb install cincinnemi.apk</code></pre>
+        <p class="mini">You can also put the APK on a web address and use a file-downloader app on the television.</p>
+      </div>
+    </div>
+
+    <div class="platform-row" id="lg">
+      <div class="icon"><svg aria-hidden="true"><use href="#i-remote"/></svg></div>
+      <div>
+        <h2>LG TV <span class="badge badge--guide">Install guide</span></h2>
+        <p>The LG app opens your server on a webOS television, with the Magic Remote and the television layout. webOS 23 (2023 models) or newer is recommended.</p>
+        <ol>
+          <li>On the television, install <strong>Developer Mode</strong> from the LG Content Store, sign in with a free <a href="https://webostv.developer.lge.com">LG developer account</a>, and turn on <em>Dev Mode Status</em> and <em>Key Server</em>.</li>
+          <li>On your computer, install LG's tools and add the television, using the address and passphrase it shows:</li>
+        </ol>
+        <pre><code>npm install -g @webos-tools/cli
+ares-setup-device
+ares-novacom --device &lt;tv-name&gt; --getkey</code></pre>
+        <ol start="3">
+          <li>Package and install the app from the project's <code>apps/webos</code> folder:</li>
+        </ol>
+        <pre><code>ares-package apps/webos -o apps/dist
+ares-install --device &lt;tv-name&gt; apps/dist/org.cincinnemi.tv_0.5.0_all.ipk</code></pre>
+        <p class="mini">LG ends developer sessions after a while and then removes such apps, so extend the session in the Developer Mode app before it runs out. If LG's tools fail with an error about <code>isDate</code>, use an older Node.js (22 or earlier) for this step.</p>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+<section class="section section--panel cta-band">
+  <div class="wrap reveal">
+    <h2>No server yet?</h2>
+    <p class="lead">One script installs it on a Debian 13 machine, container or virtual machine.</p>
+    <div class="btn-row"><a class="btn" href="self-host.html">Host it yourself</a></div>
+  </div>
+</section>

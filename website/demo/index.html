@@ -1,0 +1,68 @@
+<!doctype html><meta charset=utf-8><title>Demo posters</title>
+<body style="background:#222;color:#fff;font:14px sans-serif"><p id=s>working…</p><canvas id=c style="max-width:300px"></canvas>
+<script>
+(async () => {
+  const font = new FontFace('Marquee', 'url(../public/assets/fonts/BigShouldersDisplay.ttf)', { weight: '100 900' });
+  await font.load(); document.fonts.add(font);
+  const films = await (await fetch('titles.json')).json();
+  const rng = seed => () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  const mix = (a, b, t) => { const p = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16)); const x = p(a), y = p(b); return '#' + x.map((v, i) => Math.round(v + (y[i]-v)*t).toString(16).padStart(2,'0')).join(''); };
+
+  function scene(ctx, w, h, f, wide) {
+    const [top, bottom, accent, dark] = f[7], motif = f[8], r = rng(f[9] * 7919);
+    const g = ctx.createLinearGradient(0, 0, 0, h); g.addColorStop(0, top); g.addColorStop(1, bottom);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    // light source
+    const cx = w * (wide ? 0.68 : 0.5 + (r() - 0.5) * 0.3), cy = h * (wide ? 0.36 : 0.3), rad = Math.min(w, h) * (motif === 'moon' ? 0.17 : 0.2);
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad * 3.2);
+    glow.addColorStop(0, accent + 'aa'); glow.addColorStop(1, accent + '00');
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, w, h);
+    if (motif !== 'grid' && motif !== 'stripes') { ctx.beginPath(); ctx.arc(cx, cy, rad, 0, 7); ctx.fillStyle = accent; ctx.fill(); }
+    if (motif === 'moon') { ctx.beginPath(); ctx.arc(cx + rad * 0.35, cy - rad * 0.1, rad * 0.92, 0, 7); ctx.fillStyle = mix(top, bottom, 0.25); ctx.fill(); }
+    if (motif === 'stripes') for (let i = 0; i < 9; i++) { ctx.fillStyle = accent + (i % 2 ? '33' : '66'); ctx.fillRect(w * (0.08 + i * 0.1), 0, w * 0.045, h); }
+    if (motif === 'grid') { ctx.strokeStyle = accent + '55'; ctx.lineWidth = 2; for (let i = 0; i <= 14; i++) { ctx.beginPath(); ctx.moveTo(w * i / 14, h * 0.5); ctx.lineTo(w * (0.5 + (i / 14 - 0.5) * 3), h); ctx.stroke(); } for (let i = 0; i < 9; i++) { const y = h * (0.5 + 0.5 * (i / 9) ** 2); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); } ctx.beginPath(); ctx.arc(cx, h * 0.44, rad * 1.1, Math.PI, 0); ctx.fillStyle = accent + 'cc'; ctx.fill(); }
+    // layers
+    const layers = 4;
+    for (let l = 0; l < layers; l++) {
+      const base = h * (0.55 + l * 0.1), shade = mix(bottom, dark, (l + 1) / layers);
+      ctx.fillStyle = shade; ctx.beginPath(); ctx.moveTo(0, h);
+      if (motif === 'city') {
+        let x = 0; ctx.lineTo(0, base);
+        while (x < w) { const bw = w * (0.02 + r() * 0.05), bh = base - h * (0.08 + r() * 0.22 * (1 + (layers - l) * 0.2)); ctx.lineTo(x, bh); ctx.lineTo(x + bw, bh); x += bw; }
+        ctx.lineTo(w, base);
+      } else if (motif === 'waves') {
+        for (let x = 0; x <= w; x += 8) ctx.lineTo(x, base + Math.sin(x / w * (6 + l * 2) + l * 1.7) * h * 0.025 - h * 0.04 * l * 0.3);
+      } else {
+        let y = base; for (let x = 0; x <= w; x += w / 14) { y = base - h * (0.05 + r() * 0.2) * (1 - l * 0.12); ctx.lineTo(x, y); }
+      }
+      ctx.lineTo(w, h); ctx.closePath(); ctx.fill();
+      if (motif === 'city' && l === layers - 1) { ctx.fillStyle = accent + 'aa'; for (let i = 0; i < w * h / 5000; i++) ctx.fillRect(r() * w, h * 0.62 + r() * h * 0.36, 3, 5); }
+    }
+    // grain and vignette
+    ctx.fillStyle = '#ffffff0c'; for (let i = 0; i < w * h / 90; i++) ctx.fillRect(r() * w, r() * h, 1.4, 1.4);
+    const v = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.75);
+    v.addColorStop(0, '#0000'); v.addColorStop(1, '#000000aa'); ctx.fillStyle = v; ctx.fillRect(0, 0, w, h);
+  }
+
+  function title(ctx, w, h, f) {
+    const words = f[0].toUpperCase().split(' '); const lines = []; let line = '';
+    for (const word of words) { const t = (line + ' ' + word).trim(); ctx.font = `900 150px Marquee`; if (ctx.measureText(t).width > 400 && line) { lines.push(line); line = word; } else line = t; }
+    lines.push(line);
+    const size = Math.min(190, 560 / Math.max(...lines.map(l => (ctx.font = '900 100px Marquee', ctx.measureText(l).width / 100))));
+    ctx.font = `900 ${size}px Marquee`; ctx.textAlign = 'center'; ctx.fillStyle = '#F6EFE3'; ctx.shadowColor = '#000a'; ctx.shadowBlur = 24;
+    const y0 = h * 0.8 - (lines.length - 1) * size * 0.9;
+    lines.forEach((l, i) => ctx.fillText(l, w / 2, y0 + i * size * 0.92));
+    ctx.shadowBlur = 0; ctx.font = '700 30px Marquee'; ctx.fillStyle = f[7][2]; ctx.fillText(String(f[1]), w / 2, h * 0.8 + size * 0.35 + 18);
+  }
+
+  const c = document.getElementById('c'), ctx = c.getContext('2d');
+  const save = (name) => fetch('/save', { method: 'POST', body: JSON.stringify({ name, data: c.toDataURL('image/jpeg', 0.9) }) });
+  for (const f of films) {
+    const folder = f[2] === 'show' ? `tv/${f[0]}` : `movies/${f[0]} (${f[1]})`;
+    c.width = 600; c.height = 900; scene(ctx, 600, 900, f, false); title(ctx, 600, 900, f); await save(`${folder}/poster.jpg`);
+    c.width = 1920; c.height = 1080; scene(ctx, 1920, 1080, f, true); await save(`${folder}/fanart.jpg`);
+    document.getElementById('s').textContent = f[0];
+  }
+  document.getElementById('s').textContent = 'done';
+})();
+</script>

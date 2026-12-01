@@ -1,0 +1,82 @@
+---
+title: Support
+description: Help with Cincinnemi. Answers to common questions, how to report a problem, how to delete your data, and how to report a security issue.
+nav: support
+---
+<section class="page-head">
+  <div class="wrap">
+    <p class="eyebrow">Help</p>
+    <h1>Support</h1>
+    <p class="lead">Most questions have a quick answer below. For anything else, the project's issue tracker on GitHub is the place to ask.</p>
+  </div>
+</section>
+
+<section class="section" style="padding-top: 40px">
+  <div class="wrap" style="max-width: 920px">
+    <div class="grid" style="margin-bottom: 70px">
+      <div class="card"><svg aria-hidden="true"><use href="#i-github"/></svg><h3>Report a problem</h3><p>Found a bug or want a feature? Open an issue. Say which app, which device and what happened. Do not include passwords or personal details, since issues are public.</p><p style="margin-top:14px"><a href="{{REPO}}/issues/new">Open an issue <svg aria-hidden="true" width="16" height="16" style="display:inline;vertical-align:-3px"><use href="#i-arrow"/></svg></a></p></div>
+      <div class="card"><svg aria-hidden="true"><use href="#i-shield"/></svg><h3>Security issues</h3><p>Please report a vulnerability privately, so that it can be fixed before it is public. GitHub's private form reaches the developer directly.</p><p style="margin-top:14px"><a href="{{REPO}}/security/advisories/new">Report privately <svg aria-hidden="true" width="16" height="16" style="display:inline;vertical-align:-3px"><use href="#i-arrow"/></svg></a></p></div>
+      <div class="card"><svg aria-hidden="true"><use href="#i-lock"/></svg><h3>Your data</h3><p>There is no Cincinnemi account to close. Your data lives on your own server and on your devices, and you can delete it yourself.</p><p style="margin-top:14px"><a href="#delete">How to delete it <svg aria-hidden="true" width="16" height="16" style="display:inline;vertical-align:-3px"><use href="#i-arrow"/></svg></a></p></div>
+    </div>
+
+    <div class="section-head">
+      <h2 class="section-title">Common questions</h2>
+    </div>
+    <div>
+      <details>
+        <summary>The app cannot find my server</summary>
+        <div>
+          <p>Check that the phone or television is on the same network as the server, and type the address with its port, for example <code>192.168.1.50:8484</code>. Open the same address in a browser to make sure the server answers.</p>
+          <p>Outside your home network the app needs an <code>https://</code> address. On an iPhone or iPad, allow <em>Local Network</em> access for Cincinnemi when iOS asks, or switch it on in the system settings.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Windows asked about the firewall</summary>
+        <div><p>The first time the server runs, Windows asks whether Cincinnemi may use the network. Allow it on <em>private networks</em>, so that phones and televisions at home can connect. If you chose differently, open <em>Windows Security → Firewall → Allow an app through firewall</em> and tick <em>private</em> for Cincinnemi's <code>node.exe</code>. In the apps, type the address the tray menu shows.</p></div>
+      </details>
+      <details>
+        <summary>Windows says it protected my PC when I run the installer</summary>
+        <div><p>The installer is not signed yet, so Windows SmartScreen is careful with it. Choose <em>More info</em>, then <em>Run anyway</em>. You can compare the installer's SHA-256 checksum with the <code>.sha256</code> file next to it on the release page.</p></div>
+      </details>
+      <details>
+        <summary>I forgot my password</summary>
+        <div><p>An administrator can set a new one under <em>Settings → People</em>. If the administrator password is lost, run <code>reset-password</code> on the server; the <a href="{{REPO}}#troubleshooting">README</a> shows the command.</p></div>
+      </details>
+      <details>
+        <summary>Films play but the picture stutters</summary>
+        <div>
+          <p>"Converting video" in the player means the server's processor is doing heavy work because the device cannot play the file as it is. Turn on graphics card acceleration in <em>Settings → Server</em>, choose a lower quality from the player's quality menu, or use a device that supports the file's format.</p>
+        </div>
+      </details>
+      <details>
+        <summary>Covers and descriptions are missing</summary>
+        <div><p>Add a free TMDB API key under <em>Settings → Server</em> and run a scan. A film that is matched wrongly can be corrected by pasting its IMDb ID on its page.</p></div>
+      </details>
+      <details>
+        <summary>Subtitles are missing or out of sync</summary>
+        <div><p>Open <em>Subtitles</em> in the player and choose <em>More…</em> to search for another language or another version. Use <em>Delay</em> to show the subtitles earlier or later. Downloading needs an OpenSubtitles key on the server and your own OpenSubtitles account in your profile.</p></div>
+      </details>
+      <details>
+        <summary>My LG television removed the app</summary>
+        <div><p>LG ends developer sessions after a while and removes apps installed that way. Extend the session in the Developer Mode app before it runs out, and install the app again if it has gone.</p></div>
+      </details>
+      <details>
+        <summary>Which devices are supported?</summary>
+        <div><p>iPhone and iPad with iOS or iPadOS 15 or newer, Android phones and tablets, Google TV and Android TV, LG webOS televisions (2023 models or newer recommended), and modern browsers. See <a href="apps.html">the apps page</a>.</p></div>
+      </details>
+    </div>
+
+    <div class="section-head" id="delete" style="margin-top: 80px">
+      <h2 class="section-title">Deleting your data</h2>
+    </div>
+    <div class="prose">
+      <p>The developer holds no data about you, so there is nothing to ask me to delete. These are the places where data exists:</p>
+      <ul>
+        <li><strong>In the app:</strong> open your profile page and choose <em>Sign out</em> or <em>Change server</em>. Uninstalling the app removes everything it stored on the device.</li>
+        <li><strong>On your server:</strong> an administrator opens <em>Settings → People</em>, chooses the person and selects <em>Delete profile</em>. That removes the profile, its watch history, list, ratings and downloaded subtitles. If you use someone else's server, ask its operator.</li>
+        <li><strong>At OpenSubtitles:</strong> disconnect your account in your profile settings, and delete the account on opensubtitles.com if you wish.</li>
+      </ul>
+      <p>The <a href="privacy.html">privacy policy</a> explains everything that is stored and where.</p>
+    </div>
+  </div>
+</section>

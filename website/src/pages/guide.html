@@ -1,0 +1,105 @@
+---
+title: User guide
+description: How to use Cincinnemi on your phone, tablet, television and in a browser: connecting, browsing, watching, subtitles, profiles, downloads and the remote control.
+nav: guide
+---
+<section class="page-head">
+  <div class="wrap">
+    <p class="eyebrow">Guide</p>
+    <h1>User guide</h1>
+    <p class="lead">Everything you can do once Cincinnemi is running: connect an app, find something to watch, control the picture and the subtitles, and make it yours. The pictures are from the real apps, with fictional films.</p>
+  </div>
+</section>
+
+<div class="wrap prose-wrap">
+  <nav class="toc" aria-label="On this page">
+    <h2>On this page</h2>
+    {{toc}}
+  </nav>
+
+  <article class="prose">
+    {{readme:Features}}
+
+    <h2 id="connect">Connect and choose your profile</h2>
+    <p>Every app starts the same way. Type the address of your Cincinnemi server, a local address such as <code>192.168.1.50</code> or a web address such as <code>https://cinema.example.com</code>, and press <strong>Connect</strong>. The app finds the server by itself and remembers it. In a browser you simply open the address.</p>
+    <div class="figure-row is-phones">
+      <figure><img src="assets/img/shots/f-connect.jpg" width="585" height="1266" loading="lazy" alt="The connect screen of the phone app, asking for the address of the server."><figcaption>The first screen of the phone and tablet apps.</figcaption></figure>
+    </div>
+    <p>Then choose who is watching. A profile signs in with a username and password once on each device, and from then on it is a single click on the <strong>Who is watching?</strong> screen.</p>
+    <figure><img src="assets/img/shots/d-profiles.jpg" width="1400" height="663" loading="lazy" alt="The Who is watching screen with four profile pictures."><figcaption>Every profile has its own picture, history, list and choices.</figcaption></figure>
+
+    <h2 id="home">The home page</h2>
+    <p>The top of the home page features a film or show, with a short preview playing behind it and a button to play it or to read more. Below it are rows: the films you are in the middle of, your saved list, what is popular on the server, what is new, highly rated titles, and a row for every category in your library. Select a poster to see it grow, and long-press or hover to see a preview.</p>
+    <figure><img src="assets/img/shots/d-home.jpg" width="1800" height="1125" loading="lazy" alt="The Cincinnemi home page with a featured film and rows of posters."><figcaption>The home page in a browser.</figcaption></figure>
+    <div class="figure-row is-phones">
+      <figure><img src="assets/img/shots/f-home.jpg" width="585" height="1266" loading="lazy" alt="The home screen of the phone app."><figcaption>Phone app: the featured film.</figcaption></figure>
+      <figure><img src="assets/img/shots/f-rows.jpg" width="585" height="1266" loading="lazy" alt="Rows of films on the phone app home screen."><figcaption>Phone app: continue watching and your list.</figcaption></figure>
+      <figure><img src="assets/img/shots/f-title.jpg" width="585" height="1266" loading="lazy" alt="The title page of a film in the phone app."><figcaption>Phone app: a title page.</figcaption></figure>
+    </div>
+    <p>Select a film for its page: the story, rating, cast and a button to play it, add it to your list, rate it or mark it as watched. A show's page lists its seasons and episodes.</p>
+    <figure><img src="assets/img/shots/d-show.jpg" width="1800" height="1125" loading="lazy" alt="The page of a show with its description and a list of episodes."><figcaption>A show's page, with its episodes.</figcaption></figure>
+
+    {{readme:Using Cincinnemi/Artwork and trailers}}
+    {{readme:Using Cincinnemi/Collections}}
+    {{readme:Using Cincinnemi/Previews}}
+
+    <h2 id="search">Search</h2>
+    <p>Type a title, a category, an actor or a director. Accents do not matter, and a film is found by its original title as well as the title in your language: searching for <code>after</code> finds the film you know as <em>Miután</em>, and <code>miutan</code> finds it too. Search is in the top bar in a browser, in its own tab in the phone apps, and in the side menu on a television.</p>
+    <div class="figure-row is-phones">
+      <figure><img src="assets/img/shots/f-search.jpg" width="585" height="1266" loading="lazy" alt="Search results in the phone app."><figcaption>Searching in the phone app.</figcaption></figure>
+    </div>
+
+    <h2 id="watching">Watching</h2>
+    <p>Press play and the film starts where you stopped, on whichever device you use. The controls fade away by themselves and return when you move the mouse, touch the screen or press a key.</p>
+    <figure><img src="assets/img/shots/d-player.jpg" width="1800" height="1125" loading="lazy" alt="The player with subtitles, and a small preview picture above the timeline."><figcaption>The player. Move along the timeline and a small picture of the film shows what is waiting there.</figcaption></figure>
+    <ul>
+      <li><strong>Timeline pictures.</strong> Move along the timeline with a mouse, a finger or a held arrow, and a small picture of the film at that place appears. The server makes these quietly in the background the first time a film is played, so they are not ready for the first few minutes.</li>
+      <li><strong>Skip buttons</strong> for intros and credits appear when a film marks them.</li>
+      <li><strong>Next episode</strong> starts by itself when one ends, and the next film of a collection follows its predecessor. Each profile can turn that off.</li>
+      <li><strong>Audio language, playback speed and picture in picture</strong> are in the buttons at the right of the controls.</li>
+    </ul>
+
+    <h2 id="quality">Video quality</h2>
+    <p>On a slow connection, open <strong>Quality</strong> in the player and choose 1080p, 720p or 480p. <strong>Auto</strong> plays the original whenever the device can. A lower quality is converted by the server, which takes a little of its processing power, and is remembered separately on each device, so your phone can stay at 480p while the television stays on Auto. Only qualities below the film's own picture size are offered.</p>
+    <figure><img src="assets/img/shots/d-quality.jpg" width="1200" height="506" loading="lazy" alt="The quality menu of the player, offering Auto, 720p and 480p."><figcaption>The quality menu.</figcaption></figure>
+
+    {{readme:Using Cincinnemi/How playback works}}
+    {{readme:Using Cincinnemi/Skip intro and credits}}
+
+    <h2 id="subtitle-menu">The subtitle menu</h2>
+    <p>Open <strong>Subtitles</strong> in the player to choose a track, or turn them off. Subtitles stored beside the video, and text subtitles inside it, are listed there.</p>
+    <figure><img src="assets/img/shots/d-menu.jpg" width="1200" height="570" loading="lazy" alt="The subtitles menu of the player with the tracks, the delay controls and the More button."><figcaption>The subtitles menu: tracks, a delay in half-second steps, and <strong>More…</strong>.</figcaption></figure>
+    <h3>Find other subtitles</h3>
+    <p>Choose <strong>More…</strong>, pick a language, and Cincinnemi searches OpenSubtitles for that exact film, downloads the best match, and switches to it in a few seconds. Choose the same language again for the next-best file, which helps when the first is out of sync. This needs an OpenSubtitles key on the server; the next section explains the account behind it.</p>
+    <figure><img src="assets/img/shots/d-languages.jpg" width="1200" height="696" loading="lazy" alt="The list of languages to download subtitles in."><figcaption>Pick a language and the subtitles are found, downloaded and started.</figcaption></figure>
+    <h3>Out of sync?</h3>
+    <p>With subtitles on, use <strong>Delay</strong> in the same menu to show them earlier or later, half a second at a time, up to a minute either way. The delay applies to the film you are watching.</p>
+    <h3>Size, height and colour</h3>
+    <p>Under <strong>Settings → My profile → Subtitle appearance</strong> in a browser, or on the profile page of the apps, choose how big the subtitles are, how high they sit, and whether they are white, yellow, cyan or green. A live preview shows the result, and your choice follows you to every device. Subtitles rise out of the way of the controls whenever the controls are showing.</p>
+    <figure><img src="assets/img/shots/d-settings.jpg" width="1800" height="1125" loading="lazy" alt="The subtitle appearance settings with a preview and choices for size, height and colour."><figcaption>Subtitle appearance, with a live preview.</figcaption></figure>
+    {{readme:Using Cincinnemi/Subtitles}}
+
+    <h2 id="television">On your television</h2>
+    <p>Television is not a big phone. On Google TV, Android TV and LG TV (and in a television's browser, with <code>?tv=1</code> added to the address), Cincinnemi switches to a layout made for the remote.</p>
+    <figure><img src="assets/img/shots/tv-home.jpg" width="1600" height="900" loading="lazy" alt="The Cincinnemi home screen on a television, with a side menu on the left."><figcaption>The television home screen. The side menu has your profile, search, home, movies, shows, your list, a random pick and settings.</figcaption></figure>
+    <ul>
+      <li><strong>A side menu</strong> opens when the remote reaches the left edge, and folds away again so the picture has the whole screen.</li>
+      <li><strong>Large text and a larger top bar</strong>, made to be read from the sofa.</li>
+      <li><strong>Every control is reachable with the arrow keys</strong>, including the seasons and episodes of a show. LG's Magic Remote can point as well.</li>
+      <li><strong>Hold left or right</strong> while watching to wind through a film, faster the longer you hold. A small picture of the film shows where you are.</li>
+      <li><strong>Controls stay for a moment</strong> after each key press and remember which button you used last.</li>
+      <li>There are no volume or full-screen buttons, because the television has its own.</li>
+    </ul>
+    <div class="figure-row">
+      <figure><img src="assets/img/shots/tv-show.jpg" width="1600" height="900" loading="lazy" alt="A television showing a series with its episodes."><figcaption>A show's page on a television.</figcaption></figure>
+      <figure><img src="assets/img/shots/tv-player.jpg" width="1600" height="900" loading="lazy" alt="The player on a television with large controls."><figcaption>The player on a television.</figcaption></figure>
+    </div>
+    <figure><img src="assets/img/shots/tv-movies.jpg" width="1600" height="900" loading="lazy" alt="The movies page on a television, a grid of posters."><figcaption>The movies page on a television.</figcaption></figure>
+
+    {{readme:Using Cincinnemi/Downloads}}
+    {{readme:Using Cincinnemi/Profiles}}
+
+    <h2 id="more-help">More help</h2>
+    <p>Setting up the server is covered in <a href="self-host.html">Set up a server</a>, and every setting in the <a href="reference.html">reference</a>. If something does not work, see <a href="support.html">Support</a>.</p>
+  </article>
+</div>

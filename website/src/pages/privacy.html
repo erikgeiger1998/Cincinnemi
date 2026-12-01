@@ -1,0 +1,130 @@
+---
+title: Privacy policy
+description: Cincinnemi collects no personal data. This policy explains what the apps store on your device, what your own server holds, and which outside services it can contact.
+nav: legal
+---
+<section class="page-head">
+  <div class="wrap">
+    <p class="eyebrow">Legal</p>
+    <h1>Privacy policy</h1>
+    <p class="lead">Cincinnemi collects nothing about you. This page explains exactly what that means, so that you can check it.</p>
+    <span class="updated">Last updated {{UPDATED}}</span>
+  </div>
+</section>
+
+<div class="wrap prose-wrap">
+  <nav class="toc" aria-label="On this page">
+    <h2>On this page</h2>
+    <a href="#summary">The short version</a>
+    <a href="#who">Who is responsible</a>
+    <a href="#device">What the apps store</a>
+    <a href="#permissions">Permissions</a>
+    <a href="#server">What a server holds</a>
+    <a href="#third-parties">Outside services</a>
+    <a href="#website">This website</a>
+    <a href="#children">Children</a>
+    <a href="#deletion">Deleting your data</a>
+    <a href="#security">Security</a>
+    <a href="#rights">Your rights</a>
+    <a href="#changes">Changes</a>
+    <a href="#contact">Contact</a>
+  </nav>
+
+  <article class="prose">
+    <h2 id="summary">The short version</h2>
+    <div class="callout">
+      <p><strong>Cincinnemi is software that you run yourself.</strong> The developer does not operate a service, has no servers that receive your data, and cannot see what you watch.</p>
+      <p>The apps and this website contain <strong>no analytics, no advertising, no tracking and no crash-reporting services</strong>. The apps connect only to the server address that you type in.</p>
+    </div>
+    <p>The sections below say what the apps keep on your device, what a Cincinnemi server keeps (which is under the control of whoever runs it), and which outside services a server may contact if its operator turns them on.</p>
+
+    <h2 id="who">Who is responsible</h2>
+    <p><strong>The apps and this website</strong> are published by Erik Geiger, an individual developer ("I", "me"). Cincinnemi is free, open-source software, and I do not collect, receive or sell personal data through it.</p>
+    <p><strong>A Cincinnemi server</strong>, and everything stored on it, is run by someone else: the "server operator". That is usually you, or a family member or friend who invited you. The operator decides what is stored and for how long, and is responsible for that data under data protection law. I have no access to any server.</p>
+
+    <h2 id="device">What the apps store on your device</h2>
+    <p>The Cincinnemi apps for iPhone, iPad, Android, Google TV and LG TV keep only what they need to stay connected to your server:</p>
+    <table>
+      <thead><tr><th>What</th><th>Why</th><th>Where</th></tr></thead>
+      <tbody>
+        <tr><td>The address of your server</td><td>So that you do not have to type it again.</td><td>The system's secure storage on the device.</td></tr>
+        <tr><td>A sign-in token (cookie) from your server</td><td>So that you stay signed in, without storing your password.</td><td>The system's secure storage on the device.</td></tr>
+        <tr><td>Your choice of video quality</td><td>So that it is remembered on this device.</td><td>The system's secure storage on the device.</td></tr>
+        <tr><td>Pictures and video being shown</td><td>Playback and speed.</td><td>Temporary space of the operating system, cleared by it.</td></tr>
+      </tbody>
+    </table>
+    <p>Signing out or changing the server in the app removes the sign-in token. Uninstalling the app removes everything it stored.</p>
+    <p><strong>The Windows installer</strong> includes the server. It keeps its library data (accounts, watch history, pictures and settings) in <code>%LOCALAPPDATA%\Cincinnemi\data</code> and its log in <code>%LOCALAPPDATA%\Cincinnemi\logs</code> on that computer, and nothing else anywhere. Its tray menu command to check for updates only opens the releases page in your browser; the program does not contact the internet by itself.</p>
+    <p>On an LG television the app is a small page that remembers the server address in its own local storage and then opens your server's web interface, which behaves as described next.</p>
+    <p><strong>In a web browser</strong>, the Cincinnemi web interface served by your server uses two cookies that your server sets: a sign-in cookie (kept for up to 30 days) and a cookie that remembers which profiles have been used on that browser (up to a year). It also keeps your volume, video quality, language and television-mode choices in the browser's local storage. These stay in your browser and your server; nothing is sent to me.</p>
+
+    <h2 id="permissions">Permissions the apps ask for</h2>
+    <ul>
+      <li><strong>Android:</strong> network access, to reach your server. The apps also keep the screen awake while a video plays.</li>
+      <li><strong>iPhone and iPad:</strong> access to the local network, so the app can reach a server in your home. iOS asks for your permission.</li>
+    </ul>
+    <p>The apps do not ask for your location, contacts, calendar, camera, microphone, photos or advertising identifier, and they do not read them.</p>
+
+    <h2 id="server">What a server holds</h2>
+    <p>Your server's operator controls this data. It is stored on the operator's own machine, not with me. Depending on how it is used, a server holds:</p>
+    <ul>
+      <li><strong>Accounts:</strong> a username, a display name, a picture choice and a password. The password is never stored as readable text, only as a one-way hash (scrypt).</li>
+      <li><strong>Your choices:</strong> language, subtitle and audio preferences, and how subtitles are drawn.</li>
+      <li><strong>What you watch:</strong> where you stopped in each film or episode, what is on your list, your ratings, and which profiles were used on which browsers.</li>
+      <li><strong>Subtitles:</strong> subtitle files you download, and, if you connect an OpenSubtitles account, its username and an encrypted copy of its password.</li>
+      <li><strong>The library:</strong> the titles, folders and file information of the media on the server.</li>
+      <li><strong>Technical records:</strong> the server's log, which may contain errors and network addresses.</li>
+    </ul>
+    <p>The operator can see the accounts on the server and has access to everything stored on it. If you use someone else's server, ask them how they handle this data.</p>
+
+    <h2 id="third-parties">Outside services a server may contact</h2>
+    <p>A server contacts these services only when its operator turns the feature on. The apps themselves contact none of them.</p>
+    <table>
+      <thead><tr><th>Service</th><th>Why</th><th>What it receives</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><a href="https://www.themoviedb.org/privacy-policy">TMDB</a></td>
+          <td>Covers, descriptions, cast and artwork, when the operator adds a TMDB key.</td>
+          <td>Film and show names, years and identifiers, and the server's network address. Not what anyone watches.</td>
+        </tr>
+        <tr>
+          <td><a href="https://www.opensubtitles.com/en/privacy">OpenSubtitles</a></td>
+          <td>Finding and downloading subtitles, when the operator adds a key and you use the feature.</td>
+          <td>A fingerprint of the video file, the title's identifiers or file name, the languages you choose, the server's network address, and, if you connect your account, your OpenSubtitles username and password to sign you in.</td>
+        </tr>
+        <tr>
+          <td><a href="https://policies.google.com/privacy">YouTube</a></td>
+          <td>Playing a trailer in the web interface, only when you press play on it.</td>
+          <td>Your browser's usual request data. The privacy-enhanced youtube-nocookie.com address is used. The apps do not show trailers.</td>
+        </tr>
+      </tbody>
+    </table>
+    <p>These services have their own privacy policies, linked above. An operator may also use a domain name, a reverse proxy or a hosting provider, which then see the connections to the server.</p>
+
+    <h2 id="website">This website</h2>
+    <p>This website is a set of static pages hosted on GitHub Pages. It sets no cookies, runs no analytics and loads no scripts, fonts or images from other sites. As the host, GitHub may process visitors' network addresses and technical data; see the <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy statement</a>. Links on this site to GitHub, TMDB and others lead to services with their own policies.</p>
+
+    <h2 id="children">Children</h2>
+    <p>Cincinnemi is a general tool for watching your own media. It is not directed at children, and I do not knowingly collect any data from anyone, including children. Profiles are created by the server operator, who is responsible for them.</p>
+
+    <h2 id="deletion">Deleting your data</h2>
+    <p>Because I hold no data about you, there is nothing for me to delete. You can remove what exists elsewhere yourself:</p>
+    <ul>
+      <li><strong>On your device:</strong> in the app, open your profile page and choose <em>Sign out</em> or <em>Change server</em>. Uninstalling the app removes everything it stored.</li>
+      <li><strong>On a server:</strong> ask its operator to delete your profile. An administrator does this under <em>Settings → People</em>, by choosing the person and <em>Delete profile</em>. That removes the profile, its watch history, list, ratings and downloaded subtitles from the server. Disconnecting an OpenSubtitles account is done in your own profile settings, and the account itself is deleted on OpenSubtitles.</li>
+    </ul>
+
+    <h2 id="security">Security</h2>
+    <p>Passwords are stored as one-way hashes, OpenSubtitles passwords are encrypted with a key that stays on the server, and sign-in sessions expire after 30 days. Outside your home network the apps accept only <code>https://</code> addresses. The code is open for anyone to inspect on <a href="{{REPO}}">GitHub</a>. No system is perfectly secure, so keep your server updated and report problems through the <a href="{{REPO}}/security/advisories/new">private security report form</a>.</p>
+
+    <h2 id="rights">Your rights</h2>
+    <p>Under data protection laws such as the GDPR you may ask to see, correct, delete or move personal data, and to object to or limit its use. For data on a server, make the request to its operator, who holds it. I hold no personal data from the use of the apps; if you believe I do, for example because you wrote to me, contact me as described below and I will help. You may also complain to your local data protection authority.</p>
+
+    <h2 id="changes">Changes to this policy</h2>
+    <p>If the software or this policy changes in a way that affects your privacy, the date at the top changes and the change is noted in the project's <a href="{{REPO}}/blob/main/CHANGELOG.md">changelog</a>.</p>
+
+    <h2 id="contact">Contact</h2>
+    <p>Questions about this policy or privacy requests: please <a href="{{REPO}}/issues/new">open an issue on GitHub</a> and do not include personal details in it, since issues are public. To reach me privately, use the <a href="{{REPO}}/security/advisories/new">private report form</a>.</p>
+    <p>Erik Geiger, developer of Cincinnemi.</p>
+  </article>
+</div>

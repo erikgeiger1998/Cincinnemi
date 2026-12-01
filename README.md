@@ -74,7 +74,8 @@ The running server uses no third-party packages.
 
 ## Requirements
 
-- A Linux server, virtual machine or container. The install script targets **Debian 13**.
+- A Linux server, virtual machine or container (the install script targets **Debian 13**), or a
+  Windows 10 or 11 computer with the installer.
 - 2 processor cores and 2 GB of memory for direct playback. Converting video needs much
   more processor power; 4 cores or more are recommended.
 - A few gigabytes of free disk space per simultaneous converted stream, and room for
@@ -117,6 +118,38 @@ Read the setup code:
 ```bash
 journalctl -u cincinnemi | grep 'setup code' | tail -n 1
 ```
+
+### On Windows
+
+The easiest way on a Windows 10 or 11 computer. Download `Cincinnemi-Setup-<version>.exe`
+from the [latest release](https://github.com/erikgeiger1998/Cincinnemi/releases/latest) and
+run it. It installs for your own Windows account, needs no administrator rights, and brings
+everything it needs, including Node.js and FFmpeg.
+
+1. Windows may say that it protected your PC, because the installer is not signed yet. Choose
+   **More info**, then **Run anyway**.
+2. When the installer finishes, Cincinnemi starts and opens a page in your browser. Create the
+   administrator account there; no setup code is asked for on the computer itself.
+3. Under **Settings → Libraries**, add your movie and show folders. The drives of the
+   computer are listed, such as `D:\`.
+4. Windows asks whether Cincinnemi may use the network. Allow it on private networks, so that
+   phones and televisions at home can connect.
+5. In the apps, type the address that the tray menu shows, such as `192.168.1.20:8484`.
+
+Cincinnemi runs from the notification area, next to the clock. Its menu opens the web page,
+shows and copies the address for the apps, starts Cincinnemi with Windows, keeps the
+computer awake, opens the log folder, checks for updates, restarts the server and quits it.
+It restarts the server by itself if it ever stops.
+
+The program is in `%LOCALAPPDATA%\Programs\Cincinnemi`, and your library data (accounts,
+watch history, pictures) is apart from it in `%LOCALAPPDATA%\Cincinnemi`. To update, run the
+newer installer; your data stays. To remove it, use **Apps** in Windows settings, which asks
+whether to delete the data too. Settings from the table below can be set as Windows
+environment variables, and the app's own settings work as everywhere else.
+
+On Windows the server tries graphics cards in turn, NVIDIA, Intel and then AMD, to convert
+video; **Settings → Server** shows which one is in use. To build the installer yourself, see
+[desktop/windows](desktop/windows/README.md).
 
 ### On Proxmox VE
 
@@ -421,6 +454,8 @@ in the app under **Settings** take priority over this file.
 | `CINCINNEMI_ALLOW_DOWNLOADS` | `1` | `0` turns downloads off |
 | `CINCINNEMI_PREVIEWS` | `1` | `0` turns previews off |
 | `CINCINNEMI_PREVIEW_CACHE_GB` | `5` | Disk space previews may use |
+| `CINCINNEMI_LOCAL_SETUP` | `0` | `1` lets the first account be made from the computer itself without the setup code. The Windows installer sets it |
+| `CINCINNEMI_FFMPEG`, `CINCINNEMI_FFPROBE` | `ffmpeg`, `ffprobe` | Where FFmpeg and FFprobe are, when not on the path |
 
 ## Updating and backups
 
@@ -478,7 +513,10 @@ audit.
 
 ## Limitations
 
-- No NVIDIA acceleration yet
+- No NVIDIA acceleration on Linux yet (the Windows installer can use NVIDIA cards)
+- On Windows, a conversion that gets far ahead of the viewer is not paused, so it uses more
+  temporary disk space than on Linux
+- The Windows installer is not signed yet, so Windows shows a warning the first time
 - Without a card that supports tone mapping, converted HDR video looks washed out
 - Offline watching saves files to the device; there is no offline mode inside the app
 - Picture-based subtitles (PGS, VobSub) are not shown
@@ -512,6 +550,8 @@ npm run check
 | `apps/webos/` | The LG television app, which opens the web interface |
 | `test/` | Tests that generate their own video files |
 | `deploy/` | Install script, service definition and example settings |
+| `desktop/windows/` | The Windows installer: tray program, installer script and build script |
+| `website/` | The project website, published with GitHub Pages. Its guide pages are made from this README and `docs/`, so editing them here updates the site |
 
 The app has its own checks, run inside `apps/mobile`:
 

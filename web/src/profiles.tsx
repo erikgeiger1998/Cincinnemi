@@ -15,14 +15,26 @@ const Logo = () => (
   </p>
 );
 
-export function SignInPage({ setup, onDone, onBack }: { setup: boolean; onDone: () => void; onBack?: () => void }) {
+export function SignInPage({
+  setup,
+  codeNeeded = true,
+  onDone,
+  onBack,
+}: {
+  setup: boolean;
+  codeNeeded?: boolean;
+  onDone: () => void;
+  onBack?: () => void;
+}) {
   return (
     <div className="sign-in">
       <div className="panel">
         <Logo />
         <h1>{t(setup ? 'Create the first account' : 'Sign in')}</h1>
         {setup && (
-          <p className="muted">{t('The setup code is printed in the server log. This account manages the server.')}</p>
+          <p className="muted">
+            {t(codeNeeded ? 'The setup code is printed in the server log. This account manages the server.' : 'This account manages the server.')}
+          </p>
         )}
         <Form
           label={t(setup ? 'Create account' : 'Sign in')}
@@ -31,7 +43,7 @@ export function SignInPage({ setup, onDone, onBack }: { setup: boolean; onDone: 
             onDone();
           }}
         >
-          {setup && <Field label={t('Setup code')} name="code" autoComplete="off" />}
+          {setup && codeNeeded && <Field label={t('Setup code')} name="code" autoComplete="off" />}
           <Field label={t('Username')} name="username" autoComplete="username" />
           <Field
             label={t(setup ? 'Password (at least 10 characters)' : 'Password')}

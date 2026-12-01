@@ -41,6 +41,13 @@ export async function accountRoutes(
     return forwarded.split(',').at(-1)!.trim() || req.socket.remoteAddress || 'unknown';
   };
 
+  /** True for a request from this very computer, and never behind a proxy. */
+  const fromThisComputer = (req: IncomingMessage) =>
+    config.localSetup &&
+    !config.trustProxy &&
+    !req.headers['x-forwarded-for'] &&
+    ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '');
+
   const signIn = (req: IncomingMessage, res: ServerResponse, userId: number) => {
     const previous = cookies.session(req);
     if (previous) endSession(db, previous);
@@ -62,6 +69,8 @@ export async function accountRoutes(
     }
     sendJson(res, 200, {
       setupRequired: userCount() === 0,
+      // The desktop app creates the first account from the same computer, so no code is asked for.
+      setupCodeNeeded: !fromThisComputer(req),
       user,
       profiles: deviceProfiles(db, device).map(toProfile),
       tmdb: Boolean(config.tmdbKey),
@@ -73,7 +82,7 @@ export async function accountRoutes(
     if (userCount() > 0) throw new HttpError(409, 'This server is already set up.');
     if (!perAddress.allow(clientAddress(req))) throw new HttpError(429, 'Too many attempts. Try again later.');
     const { code, username, password } = await readJson(req);
-    if (!setupCode || typeof code !== 'string' || !safeEqual(code.trim(), setupCode)) {
+    if (!fromThisComputer(req) && (!setupCode || typeof code !== 'string' || !safeEqual(code.trim(), setupCode))) {
       throw new HttpError(403, 'That setup code is not correct. It is printed in the server log.');
     }
     const problem = validateCredentials(username, password);

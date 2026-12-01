@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { delimiter, resolve } from 'node:path';
 
 export interface Config {
@@ -30,8 +32,24 @@ export interface Config {
   /** Folders under which an administrator may choose libraries. */
   mediaRoots: string[];
   scanIntervalMinutes: number;
+  /**
+   * Lets the first account be created from this computer without the setup code. For the
+   * desktop app, where the server's log is not in front of anyone.
+   */
+  localSetup: boolean;
   ffmpeg: string;
   ffprobe: string;
+}
+
+/** Where an administrator may pick libraries from when nothing is set: drives on Windows, mounts elsewhere. */
+export function defaultMediaRoots(
+  platform: NodeJS.Platform = process.platform,
+  exists: (path: string) => boolean = existsSync,
+  home: string = homedir(),
+): string[] {
+  if (platform !== 'win32') return ['/mnt', '/media', '/srv'];
+  const drives = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((letter) => `${letter}:\\`).filter((drive) => exists(drive));
+  return [...new Set([...drives, home])];
 }
 
 function dirs(value: string | undefined): string[] {
@@ -79,8 +97,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     allowDownloads: env.CINCINNEMI_ALLOW_DOWNLOADS !== '0',
     previews: env.CINCINNEMI_PREVIEWS !== '0',
     previewCacheGb: integer(env.CINCINNEMI_PREVIEW_CACHE_GB, 5, 1, 1000),
-    mediaRoots: dirs(env.CINCINNEMI_MEDIA_ROOTS || ['/mnt', '/media', '/srv'].join(delimiter)),
+    mediaRoots: dirs(env.CINCINNEMI_MEDIA_ROOTS || defaultMediaRoots().join(delimiter)),
     scanIntervalMinutes: integer(env.CINCINNEMI_SCAN_INTERVAL_MINUTES, 60, 0, 10_080),
+    localSetup: env.CINCINNEMI_LOCAL_SETUP === '1',
     ffmpeg: env.CINCINNEMI_FFMPEG || 'ffmpeg',
     ffprobe: env.CINCINNEMI_FFPROBE || 'ffprobe',
   };

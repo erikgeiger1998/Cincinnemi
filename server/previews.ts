@@ -240,7 +240,8 @@ export class Previews {
     if (!moments.length) throw new Error('The length of the video is not known.');
 
     const part = `${this.file(key)}.part`;
-    const encoders = this.#hardware().available ? (['vaapi', 'software'] as const) : (['software'] as const);
+    const card = this.#hardware();
+    const encoders = card.available && (card.kind ?? 'vaapi') === 'vaapi' ? (['vaapi', 'software'] as const) : (['software'] as const);
     let failure = '';
     // Correct colours matter more than which chip does the encoding.
     for (const tonemap of hdr ? [true, false] : [false]) {

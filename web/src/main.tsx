@@ -17,6 +17,8 @@ const Player = lazy(() => import('./Player.tsx'));
 
 interface Status {
   setupRequired: boolean;
+  /** False on the computer the desktop app runs on, where the account is made without a code. */
+  setupCodeNeeded?: boolean;
   user: User | null;
   profiles: Profile[];
   tmdb: boolean;
@@ -131,6 +133,7 @@ function App() {
     ) : (
       <SignInPage
         setup={data.setupRequired}
+        codeNeeded={data.setupCodeNeeded !== false}
         onDone={done}
         onBack={profiles.length ? () => setAdding(false) : undefined}
       />

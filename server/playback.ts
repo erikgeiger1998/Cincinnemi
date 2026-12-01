@@ -50,6 +50,13 @@ export const QUALITIES = {
 export type Quality = keyof typeof QUALITIES;
 export const isQuality = (value: unknown): value is Quality => typeof value === 'string' && Object.hasOwn(QUALITIES, value);
 
+/**
+ * A conversion that is far ahead of the viewer is paused with a signal. Windows has no such
+ * signal (a kill there ends the process), so its conversions run on and the video behind the
+ * viewer is deleted instead.
+ */
+export const canPauseConversions = (platform: NodeJS.Platform = process.platform) => platform !== 'win32';
+
 export type Plan = { mode: 'direct' } | { mode: 'hls'; copyVideo: boolean };
 
 const EIGHT_BIT = new Set(['yuv420p', 'yuvj420p']);
@@ -353,7 +360,7 @@ export class Transcoder {
         if (playlist === null || !this.#sessions.has(session.id)) continue;
         const segments = playlistSegments(playlist);
         const child = session.process;
-        if (child.exitCode === null && child.signalCode === null) {
+        if (canPauseConversions() && child.exitCode === null && child.signalCode === null) {
           const ahead = (segments.at(-1)?.end ?? 0) - session.viewer;
           if (!session.suspended && ahead > this.#window.ahead) {
             session.suspended = child.kill('SIGSTOP');

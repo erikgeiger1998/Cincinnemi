@@ -1,6 +1,6 @@
 import type { Dirent } from 'node:fs';
 import { readdir, realpath, stat } from 'node:fs/promises';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { HttpError } from './http.ts';
@@ -40,8 +40,11 @@ const real = (path: string) => realpath(path).catch(() => null);
 
 /** Checks that a folder exists inside an allowed root, following any links to be sure. */
 async function checkFolder(config: Config, input: unknown): Promise<string> {
-  if (typeof input !== 'string' || !input.startsWith('/') || input.includes('\0') || input.length > 1000) {
-    throw new HttpError(400, 'Enter a full folder path, starting with /.');
+  if (typeof input !== 'string' || !isAbsolute(input) || input.includes('\0') || input.length > 1000) {
+    throw new HttpError(
+      400,
+      sep === '\\' ? 'Enter a full folder path, starting with a drive letter such as C:\\.' : 'Enter a full folder path, starting with /.',
+    );
   }
   const path = resolve(input);
   const target = await real(path);

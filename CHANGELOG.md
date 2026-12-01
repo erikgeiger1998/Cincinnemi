@@ -3,6 +3,9 @@
 ## Unreleased
 
 Added
+- A Windows installer: Cincinnemi runs from the notification area, with FFmpeg and Node.js
+  included, no administrator rights needed, and graphics card conversion for NVIDIA, Intel
+  and AMD. The first account is made from the same computer without a setup code
 - The player can show subtitles earlier or later, in half-second steps
 - The player has a Quality menu (1080p, 720p, 480p) for slower connections, remembered on
   each device. Lower qualities are converted, so they count toward the converted-videos limit

@@ -200,6 +200,8 @@ export const TRANSLATIONS: Record<string, [hu: string, ro: string]> = {
   "{n} channels": ["{n} csatorna", "{n} canale"],
   "Searching…": ["Keresés…", "Se caută…"],
   "More…": ["Továbbiak…", "Mai multe…"],
+  "This account manages the server.": ["Ez a fiók kezeli a szervert.", "Acest cont administrează serverul."],
+  "Enter a full folder path, starting with a drive letter such as C:\\.": ["Teljes elérési utat adj meg, meghajtóbetűvel kezdve, például C:\\.", "Introdu calea completă, începând cu litera unității, de exemplu C:\\."],
   "Delay": ["Késleltetés", "Întârziere"],
   "Show subtitles earlier": ["Feliratok korábban", "Subtitrări mai devreme"],
   "Show subtitles later": ["Feliratok később", "Subtitrări mai târziu"],

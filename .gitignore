@@ -9,3 +9,8 @@ demo-media/
 *.db-*
 *.log
 .DS_Store
+website/demo/art/
+website/demo/media/
+desktop/windows/stage/
+desktop/windows/cache/
+desktop/windows/out/
