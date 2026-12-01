@@ -18,7 +18,18 @@ export interface Preferences {
   downloadLanguages: string[];
   /** Language of the interface and of titles. Empty keeps the server's description language. */
   appLanguage: string;
+  /** How subtitles are drawn. */
+  subtitleSize: string;
+  subtitleHeight: string;
+  subtitleColor: string;
 }
+
+/** The choices for each look of subtitles; the first is not the default, see below. */
+export const SUBTITLE_LOOKS = {
+  subtitleSize: ['small', 'medium', 'large', 'huge'],
+  subtitleHeight: ['low', 'normal', 'high', 'highest'],
+  subtitleColor: ['white', 'yellow', 'cyan', 'green'],
+} as const;
 
 export interface User {
   id: number;
@@ -52,6 +63,7 @@ export function toUser(row: UserRow): User {
     preferences: {
       audioLanguage: '', subtitleLanguage: '', autoplayNext: true, autoplayPreviews: true, downloadLanguages: ['en'],
       appLanguage: '',
+      subtitleSize: 'medium', subtitleHeight: 'normal', subtitleColor: 'white',
       ...stored,
     },
   };
@@ -107,6 +119,12 @@ export function mergePreferences(current: Preferences, patch: unknown): Preferen
   if (appLanguage !== undefined) {
     if (appLanguage !== '' && !Object.hasOwn(APP_LANGUAGES, appLanguage as string)) return null;
     next.appLanguage = appLanguage as string;
+  }
+  for (const [name, choices] of Object.entries(SUBTITLE_LOOKS)) {
+    const value = (patch as Record<string, unknown>)[name];
+    if (value === undefined) continue;
+    if (!(choices as readonly unknown[]).includes(value)) return null;
+    (next as unknown as Record<string, unknown>)[name] = value;
   }
   if (downloadLanguages !== undefined) {
     const valid =

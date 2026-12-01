@@ -7,6 +7,16 @@ export interface Preferences {
     autoplayPreviews: boolean;
   downloadLanguages: string[];
   appLanguage: string;
+  subtitleSize: string;
+  subtitleHeight: string;
+  subtitleColor: string;
+}
+
+/** How subtitles are drawn, chosen by each viewer. */
+export interface SubtitleLook {
+  size: string;
+  height: string;
+  color: string;
 }
 
 export interface User {
@@ -181,6 +191,7 @@ export interface Playback {
   subtitleDownloads: boolean;
   /** Languages subtitles can be downloaded in, the viewer's own first. */
   subtitleLanguages: { code: string; name: string }[];
+  subtitleStyle: SubtitleLook;
   autoplayNext: boolean;
   next: Card | null;
   /** The following film of a collection. */

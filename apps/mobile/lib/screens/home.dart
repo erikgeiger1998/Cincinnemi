@@ -647,6 +647,42 @@ class _ProfilePage extends StatelessWidget {
               'audioLanguage',
               Glyph.audio,
             ),
+            choice(
+              tr('Subtitle size'),
+              user.preferences.subtitleSize,
+              {
+                'small': tr('Small'),
+                'medium': tr('Medium'),
+                'large': tr('Large'),
+                'huge': tr('Huge'),
+              },
+              'subtitleSize',
+              Glyph.subtitles,
+            ),
+            choice(
+              tr('Subtitle height'),
+              user.preferences.subtitleHeight,
+              {
+                'low': tr('Low'),
+                'normal': tr('Normal'),
+                'high': tr('High'),
+                'highest': tr('Highest'),
+              },
+              'subtitleHeight',
+              Glyph.subtitles,
+            ),
+            choice(
+              tr('Subtitle color'),
+              user.preferences.subtitleColor,
+              {
+                'white': tr('White'),
+                'yellow': tr('Yellow'),
+                'cyan': tr('Cyan'),
+                'green': tr('Green'),
+              },
+              'subtitleColor',
+              Glyph.subtitles,
+            ),
             const SizedBox(height: 14),
             ActionRow(
               glyph: Glyph.play,

@@ -9,6 +9,7 @@ import { LANGUAGES, languageName } from './format.ts';
 import { navigate, useApi } from './hooks.ts';
 import { INTERFACE_LANGUAGES, t } from './i18n.ts';
 import { MatchForm } from './match.tsx';
+import { captionStyle, COLORS, HEIGHTS, SIZES } from './subtitleLook.ts';
 import { onTelevision } from './tv.ts';
 import { ConfirmButton, Field, Form } from './ui.tsx';
 
@@ -90,6 +91,7 @@ function ProfileSettings({ user, onChange }: { user: User; onChange: () => void 
           </label>
         </Form>
       </section>
+      <SubtitleAppearance user={user} onChange={onChange} />
       <SubtitleDownloads user={user} onChange={onChange} />
       <section className="panel">
         <h2>{t('Password')}</h2>
@@ -107,6 +109,59 @@ function ProfileSettings({ user, onChange }: { user: User; onChange: () => void 
         </Form>
       </section>
     </>
+  );
+}
+
+/** The names of each choice, so that the translation test can see them. */
+const LOOK_NAMES: Record<string, () => string> = {
+  small: () => t('Small'), medium: () => t('Medium'), large: () => t('Large'), huge: () => t('Huge'),
+  low: () => t('Low'), normal: () => t('Normal'), high: () => t('High'), highest: () => t('Highest'),
+  white: () => t('White'), yellow: () => t('Yellow'), cyan: () => t('Cyan'), green: () => t('Green'),
+};
+
+function SubtitleAppearance({ user, onChange }: { user: User; onChange: () => void }) {
+  const [look, setLook] = useState({
+    size: user.preferences.subtitleSize,
+    height: user.preferences.subtitleHeight,
+    color: user.preferences.subtitleColor,
+  });
+  const choose = (name: keyof typeof look, label: string, options: Record<string, unknown>) => (
+    <label>
+      {label}
+      <select value={look[name]} onChange={(e) => setLook({ ...look, [name]: e.target.value })}>
+        {Object.keys(options).map((key) => (
+          <option key={key} value={key}>
+            {LOOK_NAMES[key]!()}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  return (
+    <section className="panel">
+      <h2>{t('Subtitle appearance')}</h2>
+      <p className="muted">{t('Choose how subtitles look in the player. This follows you to every device.')}</p>
+      <div className="caption-preview" aria-hidden="true">
+        <div className="captions" style={captionStyle(look)}>
+          <span className="caption-text">{t('Subtitles will look like this.')}</span>
+        </div>
+      </div>
+      <Form
+        label={t('Save subtitle appearance')}
+        done={t('Saved.')}
+        submit={async () => {
+          await api('/me', {
+            method: 'PATCH',
+            body: { preferences: { subtitleSize: look.size, subtitleHeight: look.height, subtitleColor: look.color } },
+          });
+          onChange();
+        }}
+      >
+        {choose('size', t('Size'), SIZES)}
+        {choose('height', t('Height'), HEIGHTS)}
+        {choose('color', t('Color'), COLORS)}
+      </Form>
+    </section>
   );
 }
 

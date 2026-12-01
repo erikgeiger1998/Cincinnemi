@@ -149,6 +149,11 @@ describe('profiles, libraries, settings and many viewers', () => {
     const saved = await anna.json('/api/me', { name: '  Anna  ', avatar: 7, preferences: { audioLanguage: 'hu', subtitleLanguage: 'hu' } }, 'PATCH');
     assert.deepEqual([saved.name, saved.avatar, saved.preferences.audioLanguage], ['Anna', 7, 'hu']);
     assert.equal(await anna.status('/api/me', { preferences: { audioLanguage: 'xx' } }, 'PATCH'), 400);
+    for (const bad of [{ subtitleSize: 'giant' }, { subtitleHeight: 5 }, { subtitleColor: '#ff0000' }]) {
+      assert.equal(await anna.status('/api/me', { preferences: bad }, 'PATCH'), 400, JSON.stringify(bad));
+    }
+    const look = { subtitleSize: 'large', subtitleHeight: 'high', subtitleColor: 'yellow' };
+    assert.equal((await anna.json('/api/me', { preferences: look }, 'PATCH')).preferences.subtitleSize, 'large');
     assert.equal(await anna.status('/api/me', { name: '' }, 'PATCH'), 400);
     await anna.json('/api/me', { isAdmin: true }, 'PATCH');
     assert.equal((await anna.json('/api/status')).user.isAdmin, false, 'cannot promote oneself');
@@ -157,8 +162,10 @@ describe('profiles, libraries, settings and many viewers', () => {
     const mine = await anna.json(`/api/play/${film.id}`, {});
     assert.equal(mine.audioIndex, 1, 'the Hungarian track');
     assert.equal(mine.preferredSubtitle, 0);
+    assert.deepEqual(mine.subtitleStyle, { size: 'large', height: 'high', color: 'yellow' });
     const theirs = await viewers[1]!.json(`/api/play/${film.id}`, {});
     assert.deepEqual([theirs.audioIndex, theirs.preferredSubtitle], [0, null]);
+    assert.deepEqual(theirs.subtitleStyle, { size: 'medium', height: 'normal', color: 'white' }, 'the usual look');
     for (const [who, p] of [[anna, mine], [viewers[1]!, theirs]] as const) {
       await who.json(`/api/sessions/${p.sessionId}`, undefined, 'DELETE');
     }

@@ -401,6 +401,11 @@ export async function createApp(
       fetchSubtitles: subtitles.shouldFetch(user.id, item.id, scanned, user.preferences.downloadLanguages),
       subtitleDownloads: subtitles.available,
       subtitleLanguages: subtitleLanguages(user),
+      subtitleStyle: {
+        size: user.preferences.subtitleSize,
+        height: user.preferences.subtitleHeight,
+        color: user.preferences.subtitleColor,
+      },
       autoplayNext,
       next: next ? toCard(next) : null,
       // Apart from `next`, which is always an episode.

@@ -1,3 +1,5 @@
+import 'dart:ui' show Color;
+
 typedef Json = Map<String, dynamic>;
 
 double _number(Object? value) => (value as num?)?.toDouble() ?? 0;
@@ -7,11 +9,53 @@ class Preferences {
     : subtitleLanguage = json['subtitleLanguage'] as String? ?? '',
       audioLanguage = json['audioLanguage'] as String? ?? '',
       appLanguage = json['appLanguage'] as String? ?? '',
+      subtitleSize = json['subtitleSize'] as String? ?? 'medium',
+      subtitleHeight = json['subtitleHeight'] as String? ?? 'normal',
+      subtitleColor = json['subtitleColor'] as String? ?? 'white',
       autoplayPreviews = json['autoplayPreviews'] != false;
+  final String subtitleSize;
+  final String subtitleHeight;
+  final String subtitleColor;
   final String subtitleLanguage;
   final String audioLanguage;
   final String appLanguage;
   final bool autoplayPreviews;
+}
+
+/// How subtitles are drawn, chosen by each viewer.
+class SubtitleLook {
+  const SubtitleLook({
+    this.size = 'medium',
+    this.height = 'normal',
+    this.color = 'white',
+  });
+  SubtitleLook.fromJson(Json json)
+    : size = json['size'] as String? ?? 'medium',
+      height = json['height'] as String? ?? 'normal',
+      color = json['color'] as String? ?? 'white';
+  final String size;
+  final String height;
+  final String color;
+
+  /// A factor for the usual size.
+  double get scale =>
+      const {'small': 0.75, 'medium': 1.0, 'large': 1.35, 'huge': 1.8}[size] ??
+      1;
+
+  /// How far above the bottom edge, as a share of the screen's height.
+  double get lift =>
+      (const {'low': 3, 'normal': 9, 'high': 15, 'highest': 22}[height] ?? 9) /
+      100;
+
+  Color get paint => Color(
+    const {
+          'white': 0xFFFFFFFF,
+          'yellow': 0xFFFFE14A,
+          'cyan': 0xFF7BE8FF,
+          'green': 0xFF8DFF7A,
+        }[color] ??
+        0xFFFFFFFF,
+  );
 }
 
 class User {
@@ -187,6 +231,9 @@ class Playback {
       ],
       preferredSubtitle = json['preferredSubtitle'] as int?,
       fetchSubtitles = json['fetchSubtitles'] == true,
+      subtitleLook = json['subtitleStyle'] == null
+          ? const SubtitleLook()
+          : SubtitleLook.fromJson(json['subtitleStyle'] as Json),
       subtitleDownloads = json['subtitleDownloads'] == true,
       subtitleLanguages = [
         for (final l in json['subtitleLanguages'] as List? ?? [])
@@ -213,6 +260,7 @@ class Playback {
   final List<Subtitle> subtitles;
   final int? preferredSubtitle;
   final bool fetchSubtitles;
+  final SubtitleLook subtitleLook;
 
   /// Whether this server can download subtitles, and the languages to choose from.
   final bool subtitleDownloads;

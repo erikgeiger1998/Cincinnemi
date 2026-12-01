@@ -5,6 +5,7 @@ import { Icon, Spinner } from './components.tsx';
 import { clock, episodeCode, scrubStep } from './format.ts';
 import { goBack, navigate, store, trackSave } from './hooks.ts';
 import { t } from './i18n.ts';
+import { captionStyle } from './subtitleLook.ts';
 import { BACK_KEY, isHeld, MEDIA_KEYS, onTelevision } from './tv.ts';
 
 const capabilities = () => {
@@ -45,6 +46,8 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
   /** A television has its own volume keys and always fills the screen. */
   const tv = onTelevision();
   const requesting = useRef(false);
+  /** Where the words of the chosen subtitles are drawn. */
+  const captions = useRef<HTMLDivElement>(null);
   /** The last known place in the film. It outlives the video element. */
   const latest = useRef(0);
   /** The furthest point reached in the current stream. */
@@ -505,10 +508,27 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
       ? `/api/subtitles/${playback.item.id}/${subtitle}?offset=${playback.start.toFixed(3)}`
       : null;
 
+  // The page draws the words itself, so that they are large and sit where they read well.
   useEffect(() => {
+    const box = captions.current;
     const tracks = video.current?.textTracks;
-    if (!tracks) return;
-    for (const track of Array.from(tracks)) track.mode = subtitleUrl ? 'showing' : 'disabled';
+    if (!box || !tracks) return;
+    const draw = (track: TextTrack) => {
+      const line = document.createElement('span');
+      line.className = 'caption-text';
+      for (const cue of Array.from(track.activeCues ?? [])) line.append((cue as VTTCue).getCueAsHTML());
+      box.replaceChildren(...(line.childNodes.length ? [line] : []));
+    };
+    const shown = Array.from(tracks);
+    for (const track of shown) {
+      track.mode = subtitleUrl ? 'hidden' : 'disabled';
+      track.oncuechange = () => draw(track);
+    }
+    box.replaceChildren();
+    return () => {
+      for (const track of shown) track.oncuechange = null;
+      box.replaceChildren();
+    };
   }, [subtitleUrl, playback]);
 
   // The following episode, or the following film of a collection.
@@ -593,8 +613,14 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
           } else if (!hls.current && video.current?.error) recover('media');
         }}
       >
-        {subtitleUrl && <track key={subtitleUrl} kind="subtitles" src={subtitleUrl} default />}
+        {subtitleUrl && <track key={subtitleUrl} kind="subtitles" src={subtitleUrl} />}
       </video>
+      <div
+        className="captions"
+        ref={captions}
+        aria-hidden="true"
+        style={captionStyle(playback?.subtitleStyle ?? { size: 'medium', height: 'normal', color: 'white' })}
+      />
 
       {waiting && !error && <Spinner />}
 

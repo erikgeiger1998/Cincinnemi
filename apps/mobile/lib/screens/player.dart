@@ -626,10 +626,22 @@ class _PlayerScreenState extends State<PlayerScreen>
                 Positioned(
                   left: 24,
                   right: 24,
-                  bottom: show ? 130 : 28,
+                  // Large for the screen, a little above the edge, and clear of the controls.
+                  bottom: max(
+                    MediaQuery.sizeOf(context).height *
+                        (playback?.subtitleLook.lift ?? 0.09),
+                    show
+                        ? max(160.0, MediaQuery.sizeOf(context).height * 0.2)
+                        : 0,
+                  ),
                   child: ClosedCaption(
                     text: video.value.caption.text,
-                    textStyle: body(18, weight: 600, color: Colors.white),
+                    textStyle: body(
+                      max(20.0, MediaQuery.sizeOf(context).height * 0.042) *
+                          (playback?.subtitleLook.scale ?? 1),
+                      weight: 600,
+                      color: playback?.subtitleLook.paint ?? Colors.white,
+                    ),
                   ),
                 ),
               if (_busy || (ready && video.value.isBuffering && playing))

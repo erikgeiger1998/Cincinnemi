@@ -3,6 +3,8 @@
 ## Unreleased
 
 Added
+- Subtitle size, height and color can be chosen under Settings, in your profile, with a
+  preview, and apply on every device
 - The OpenSubtitles API key is entered in Settings, under Server, beside the TMDB key
 - In the player, Subtitles has a More… button. Choosing a language finds the best subtitles
   for that film, downloads them and switches to them, on the web, on televisions and in the apps
@@ -10,6 +12,8 @@ Added
 - Search ignores accents, so "miutan" finds "Miután"
 
 Fixed
+- Subtitles are much larger and sit a little higher, and move up out of the way of the player
+  controls, on the web, on televisions and in the apps
 - In the phone, tablet and Google TV apps, the name and profile picture stay at the top
   of the home screen while it scrolls
 
