@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { hashPassword, RateLimiter, validateCredentials, verifyPassword } from '../server/auth.ts';
 import { parseRange } from '../server/http.ts';
@@ -6,8 +7,9 @@ import {
   isExtraFile, isExtraFolder, parseEpisodeName, parseMovieName, parseSeasonFolder, parseShowName,
 } from '../server/names.ts';
 import { parseNfo } from '../server/nfo.ts';
-import { planPlayback, type Playable } from '../server/playback.ts';
+import { planPlayback, readCapabilities, type Playable } from '../server/playback.ts';
 import { decodeSubtitle, toWebVtt } from '../server/subtitles.ts';
+import { VERSION } from '../server/version.ts';
 
 test('movie names', () => {
   const cases: [string, string, number | null][] = [
@@ -126,6 +128,25 @@ test('playback decisions', () => {
   assert.deepEqual(planPlayback(item({ pixelFormat: 'yuv420p10le' }), 0, {}), { mode: 'hls', copyVideo: false });
   const twoTracks = item({ audio: [...item().audio, { ...item().audio[0]!, index: 1, isDefault: false }] });
   assert.deepEqual(planPlayback(twoTracks, 1, {}), { mode: 'hls', copyVideo: true });
+});
+
+test('apps and TVs that open MKV files get them as they are', () => {
+  const item: Playable = {
+    id: 1, path: '/m/a.mkv', duration: 100, videoCodec: 'hevc', pixelFormat: 'yuv420p10le', height: 2160,
+    audio: [{ index: 0, codec: 'eac3', language: null, title: null, channels: 6, isDefault: true }],
+  };
+  assert.deepEqual(planPlayback(item, 0, { mkv: true, hevc: true, ac3: true }), { mode: 'direct' });
+  assert.deepEqual(planPlayback(item, 0, { mkv: true, hevc: true }), { mode: 'hls', copyVideo: true }, 'sound is converted');
+  assert.deepEqual(planPlayback(item, 0, { hevc: true, ac3: true }), { mode: 'hls', copyVideo: true }, 'no MKV support');
+  assert.deepEqual(planPlayback(item, 0, { mkv: true, ac3: true }), { mode: 'hls', copyVideo: false });
+  assert.deepEqual(readCapabilities({ mkv: 'yes', ac3: true, other: 1 }), {
+    hevc: false, av1: false, mkv: false, ac3: true, dts: false,
+  });
+});
+
+test('the version is the same everywhere', () => {
+  const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  assert.equal(JSON.parse(read('package.json')).version, VERSION);
 });
 
 test('passwords and limits', async () => {

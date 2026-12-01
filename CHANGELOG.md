@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.4.0
+
+Added
+- Apps for iPhone, iPad, Android, Google TV and LG webOS televisions, which ask for the
+  server's address
+- Moving previews on the home page, title pages and selected posters, made from your own
+  files or from trailers kept with them
+- The selected poster grows, with a remote or keyboard; the mouse opens a larger card,
+  and so does a long press on a touch screen
+- Remote control navigation in the web interface
+- **Surprise me**, **New** labels, the time a movie would end, and a loading outline
+- Settings to stop previews from playing, per person or for the whole server
+
+Changed
+- Videos play without conversion on devices that report support for their format
+
+Upgrading keeps everything. Previews use up to 5 GB in the data folder.
+
 ## 0.3.1
 
 Fixed

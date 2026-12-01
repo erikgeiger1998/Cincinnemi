@@ -5,9 +5,12 @@ import { Icon, Spinner } from './components.tsx';
 import { clock, episodeCode } from './format.ts';
 import { goBack, navigate, store, trackSave } from './hooks.ts';
 import { t } from './i18n.ts';
+import { MEDIA_KEYS } from './tv.ts';
 
 const capabilities = () => {
   const video = document.createElement('video');
+  // LG televisions open MKV files and Dolby sound by themselves.
+  if (/web0s|webos/i.test(navigator.userAgent)) return { hevc: true, mkv: true, ac3: true, av1: false };
   return {
     hevc: video.canPlayType('video/mp4; codecs="hvc1.1.6.L120.90"') !== '',
     av1: video.canPlayType('video/mp4; codecs="av01.0.08M.08"') !== '',
@@ -282,7 +285,11 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
   const wake = useCallback(() => {
     setControls(true);
     clearTimeout(hideTimer.current);
-    hideTimer.current = window.setTimeout(() => setControls(false), 3200);
+    hideTimer.current = window.setTimeout(() => {
+      setControls(false);
+      // On a television the hidden controls must give up the focus, so arrows seek again.
+      if (document.documentElement.classList.contains('tv')) (document.activeElement as HTMLElement | null)?.blur();
+    }, document.documentElement.classList.contains('tv') ? 5000 : 3200);
   }, []);
 
   useEffect(() => {
@@ -301,7 +308,13 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
         ArrowDown: () => setVolume((value) => Math.max(0, value - 0.1)),
         Escape: () => !document.fullscreenElement && goBack('/'),
       };
-      const action = actions[event.key];
+      const remote: Record<number, () => void> = {
+        [MEDIA_KEYS.play]: () => void video.current?.play().catch(() => {}),
+        [MEDIA_KEYS.pause]: () => video.current?.pause(),
+        [MEDIA_KEYS.forward]: () => seek(position() + 30),
+        [MEDIA_KEYS.rewind]: () => seek(position() - 30),
+      };
+      const action = remote[event.keyCode] ?? actions[event.key] ?? (event.key === 'Enter' ? toggle : undefined);
       if (!action) return;
       event.preventDefault();
       wake();

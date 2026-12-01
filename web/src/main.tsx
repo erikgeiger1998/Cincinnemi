@@ -1,13 +1,15 @@
 import { Fragment, lazy, StrictMode, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { SIGNED_OUT, type Profile, type User } from './api.ts';
+import { api, SIGNED_OUT, type Card, type Profile, type User } from './api.ts';
 import { Icon, Link, Notice, Spinner } from './components.tsx';
 import { navigate, useApi, useLocation } from './hooks.ts';
 import { setLanguage, t } from './i18n.ts';
 import { BrowsePage, HomePage, MyListPage, SearchPage, TitlePage } from './pages.tsx';
+import { setAutoplayPreviews } from './preview.tsx';
 import { ProfileMenu, ProfilesPage, SignInPage } from './profiles.tsx';
 import { SettingsPage } from './settings.tsx';
 import './styles.css';
+import { enableTelevision, isTelevision } from './tv.ts';
 
 // The player brings the streaming library with it, so it loads on first use.
 const Player = lazy(() => import('./Player.tsx'));
@@ -45,6 +47,15 @@ function Nav({ url, children }: { url: URL; children: ReactNode }) {
         {link('/shows', t('TV shows'))}
         {link('/my-list', t('My list'))}
       </div>
+      <button
+        className="surprise"
+        aria-label={t('Surprise me')}
+        title={t('Surprise me')}
+        // Opens a title picked at random, for evenings without a plan.
+        onClick={() => api<Card>('/surprise').then((card) => navigate(`/title/${card.id}`), () => {})}
+      >
+        <Icon name="dice" />
+      </button>
       <label className="search">
         <Icon name="search" />
         <input
@@ -91,6 +102,7 @@ function App() {
 
   // Chosen before anything is drawn, so that every screen below uses it.
   const interfaceLanguage = setLanguage(data?.user?.preferences.appLanguage);
+  setAutoplayPreviews(data?.user?.preferences.autoplayPreviews ?? true);
 
   if (!data) {
     if (!error) return <Spinner />;
@@ -159,6 +171,8 @@ function App() {
     </Fragment>
   );
 }
+
+if (isTelevision()) enableTelevision();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

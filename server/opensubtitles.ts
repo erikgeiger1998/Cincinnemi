@@ -8,6 +8,7 @@ import { HttpError } from './http.ts';
 import { languageKey } from './languages.ts';
 import type { SubtitleTrack } from './media.ts';
 import { describeTracks, type TrackInfo } from './tracks.ts';
+import { VERSION } from './version.ts';
 
 /**
  * OpenSubtitles issues one API key per application, and its terms ask developers not to make
@@ -18,7 +19,7 @@ import { describeTracks, type TrackInfo } from './tracks.ts';
 const APPLICATION_KEY = '';
 
 const HOSTS = ['api.opensubtitles.com', 'vip-api.opensubtitles.com'];
-const AGENT = 'Cincinnemi v0.3.1';
+const AGENT = `Cincinnemi v${VERSION}`;
 const SEARCH_AGAIN_MS = 7 * 86_400_000;
 const MAX_BYTES = 5 * 1024 * 1024;
 /** Downloaded tracks are numbered from here, apart from the tracks found by scanning. */

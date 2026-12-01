@@ -12,6 +12,8 @@ export interface Preferences {
   /** Empty means subtitles off. */
   subtitleLanguage: string;
   autoplayNext: boolean;
+  /** Whether previews play by themselves on the home page and over posters. */
+  autoplayPreviews: boolean;
   /** Languages fetched from OpenSubtitles when a title lacks them. */
   downloadLanguages: string[];
   /** Language of the interface and of titles. Empty keeps the server's description language. */
@@ -48,7 +50,8 @@ export function toUser(row: UserRow): User {
     avatar: row.avatar,
     isAdmin: row.is_admin === 1,
     preferences: {
-      audioLanguage: '', subtitleLanguage: '', autoplayNext: true, downloadLanguages: ['en'], appLanguage: '',
+      audioLanguage: '', subtitleLanguage: '', autoplayNext: true, autoplayPreviews: true, downloadLanguages: ['en'],
+      appLanguage: '',
       ...stored,
     },
   };
@@ -82,7 +85,7 @@ export const validAvatar = (value: unknown): value is number =>
 export function mergePreferences(current: Preferences, patch: unknown): Preferences | null {
   if (typeof patch !== 'object' || !patch) return null;
   const next = { ...current };
-  const { audioLanguage, subtitleLanguage, autoplayNext, downloadLanguages, appLanguage } =
+  const { audioLanguage, subtitleLanguage, autoplayNext, autoplayPreviews, downloadLanguages, appLanguage } =
     patch as Record<string, unknown>;
   const language = (value: unknown) => value === '' || LANGUAGE_CODES.includes(value as string);
   if (audioLanguage !== undefined) {
@@ -96,6 +99,10 @@ export function mergePreferences(current: Preferences, patch: unknown): Preferen
   if (autoplayNext !== undefined) {
     if (typeof autoplayNext !== 'boolean') return null;
     next.autoplayNext = autoplayNext;
+  }
+  if (autoplayPreviews !== undefined) {
+    if (typeof autoplayPreviews !== 'boolean') return null;
+    next.autoplayPreviews = autoplayPreviews;
   }
   if (appLanguage !== undefined) {
     if (appLanguage !== '' && !Object.hasOwn(APP_LANGUAGES, appLanguage as string)) return null;

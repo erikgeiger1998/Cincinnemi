@@ -4,6 +4,7 @@ export interface Preferences {
   audioLanguage: string;
   subtitleLanguage: string;
   autoplayNext: boolean;
+    autoplayPreviews: boolean;
   downloadLanguages: string[];
   appLanguage: string;
 }
@@ -50,6 +51,7 @@ export interface ServerSettings {
   scanIntervalMinutes: number;
   hwaccel: 'auto' | 'off';
   allowDownloads: boolean;
+  previews: boolean;
   hardware: { available: boolean; message: string };
 }
 
@@ -80,6 +82,8 @@ export interface Card {
   watched: boolean;
   inList: boolean;
   reaction: number;
+  /** Added to the library recently. */
+  isNew: boolean;
   showId: number | null;
   showTitle: string | null;
   season: number | null;

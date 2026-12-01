@@ -18,10 +18,27 @@ export interface Playable {
   hdr?: boolean;
 }
 
-/** What the viewer's browser says it can decode. */
+/** What the viewer's browser or app says it can play without help. */
 export interface Capabilities {
   hevc?: boolean;
   av1?: boolean;
+  /** MKV files, as native apps and TVs open them. Browsers cannot. */
+  mkv?: boolean;
+  /** Dolby Digital and Dolby Digital Plus sound. */
+  ac3?: boolean;
+  dts?: boolean;
+}
+
+/** Reads the capabilities from a request, ignoring anything unexpected. */
+export function readCapabilities(value: unknown): Capabilities {
+  const given = (typeof value === 'object' && value ? value : {}) as Record<string, unknown>;
+  return {
+    hevc: given.hevc === true,
+    av1: given.av1 === true,
+    mkv: given.mkv === true,
+    ac3: given.ac3 === true,
+    dts: given.dts === true,
+  };
 }
 
 export type Plan = { mode: 'direct' } | { mode: 'hls'; copyVideo: boolean };
@@ -40,11 +57,16 @@ export function planPlayback(item: Playable, audioIndex: number, caps: Capabilit
   const defaultIndex = Math.max(0, item.audio.findIndex((track) => track.isDefault));
   const audioIsDefault = !audio || audioIndex === defaultIndex;
 
+  const dolby = caps.ac3 ? ['ac3', 'eac3'] : [];
+  const modern = canCopyVideo(item, caps) || (item.videoCodec === 'av1' && caps.av1 === true);
   if (['.mp4', '.m4v', '.mov'].includes(extension)) {
-    const video = canCopyVideo(item, caps) || (item.videoCodec === 'av1' && caps.av1 === true);
-    if (video && audioIsDefault && (!audio || ['aac', 'mp3'].includes(audio.codec))) {
+    if (modern && audioIsDefault && (!audio || ['aac', 'mp3', ...dolby].includes(audio.codec))) {
       return { mode: 'direct' };
     }
+  }
+  if (extension === '.mkv' && caps.mkv && audioIsDefault) {
+    const sound = ['aac', 'mp3', 'opus', 'vorbis', 'flac', ...dolby, ...(caps.dts ? ['dts'] : [])];
+    if ((modern || item.videoCodec === 'vp9') && (!audio || sound.includes(audio.codec))) return { mode: 'direct' };
   }
   if (extension === '.webm' && audioIsDefault) {
     const video = ['vp8', 'vp9'].includes(item.videoCodec) || (item.videoCodec === 'av1' && caps.av1);
@@ -289,6 +311,11 @@ export class Transcoder {
   }
 
   /** Sound-only conversion is cheap, so only video conversion has the strict limit. */
+  /** True while a video is being converted for someone who is watching. */
+  get converting(): boolean {
+    return this.#starting.size > 0 || [...this.#sessions.values()].some((session) => session.convertsVideo);
+  }
+
   #full(convertsVideo: boolean): boolean {
     const active = [...this.#sessions.values(), ...this.#starting];
     if (active.length >= this.#config.maxStreams) return true;

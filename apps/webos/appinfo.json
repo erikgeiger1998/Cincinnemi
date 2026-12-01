@@ -1,0 +1,14 @@
+{
+  "id": "org.cincinnemi.tv",
+  "version": "0.4.0",
+  "vendor": "Cincinnemi",
+  "type": "web",
+  "main": "index.html",
+  "title": "Cincinnemi",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "bgColor": "#090b12",
+  "iconColor": "#ffb53d",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true
+}

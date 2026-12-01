@@ -23,6 +23,10 @@ export interface Config {
   hwaccel: 'auto' | 'off';
   vaapiDevice: string;
   allowDownloads: boolean;
+  /** Whether short previews are prepared to play on the home page. */
+  previews: boolean;
+  /** Disk space the previews may take, in gigabytes. */
+  previewCacheGb: number;
   /** Folders under which an administrator may choose libraries. */
   mediaRoots: string[];
   scanIntervalMinutes: number;
@@ -73,6 +77,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     hwaccel: env.CINCINNEMI_HWACCEL === 'off' ? 'off' : 'auto',
     vaapiDevice: env.CINCINNEMI_VAAPI_DEVICE || '/dev/dri/renderD128',
     allowDownloads: env.CINCINNEMI_ALLOW_DOWNLOADS !== '0',
+    previews: env.CINCINNEMI_PREVIEWS !== '0',
+    previewCacheGb: integer(env.CINCINNEMI_PREVIEW_CACHE_GB, 5, 1, 1000),
     mediaRoots: dirs(env.CINCINNEMI_MEDIA_ROOTS || ['/mnt', '/media', '/srv'].join(delimiter)),
     scanIntervalMinutes: integer(env.CINCINNEMI_SCAN_INTERVAL_MINUTES, 60, 0, 10_080),
     ffmpeg: env.CINCINNEMI_FFMPEG || 'ffmpeg',

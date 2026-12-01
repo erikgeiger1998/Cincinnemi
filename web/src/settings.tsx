@@ -70,6 +70,7 @@ function ProfileSettings({ user, onChange }: { user: User; onChange: () => void 
                   audioLanguage: values.audioLanguage,
                   subtitleLanguage: values.subtitleLanguage,
                   autoplayNext: values.autoplayNext === 'on',
+                  autoplayPreviews: values.autoplayPreviews === 'on',
                 },
               },
             });
@@ -81,6 +82,10 @@ function ProfileSettings({ user, onChange }: { user: User; onChange: () => void 
           <label className="check">
             <input type="checkbox" name="autoplayNext" defaultChecked={user.preferences.autoplayNext} />{' '}
             {t('Play the next episode automatically')}
+          </label>
+          <label className="check">
+            <input type="checkbox" name="autoplayPreviews" defaultChecked={user.preferences.autoplayPreviews} />{' '}
+            {t('Play previews automatically')}
           </label>
         </Form>
       </section>
@@ -585,6 +590,7 @@ function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => 
               scanIntervalMinutes: Number(values.scanIntervalMinutes),
               hwaccel: values.hwaccel,
               allowDownloads: values.allowDownloads === 'on',
+              previews: values.previews === 'on',
             },
           });
           onChange();
@@ -630,6 +636,10 @@ function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => 
         <label className="check">
           <input type="checkbox" name="allowDownloads" defaultChecked={data.allowDownloads} />{' '}
           {t('Let people download videos for offline watching')}
+        </label>
+        <label className="check">
+          <input type="checkbox" name="previews" defaultChecked={data.previews} />{' '}
+          {t('Prepare previews that play on the home page')}
         </label>
         {number('maxTranscodes', 'Videos converted at once', 'Heavy on the processor.', 1, 32)}
         {number('maxStreams', 'Converted streams at once', 'Includes light sound-only conversion. Direct playback is unlimited.', 1, 100)}

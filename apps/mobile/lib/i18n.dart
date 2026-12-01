@@ -1,0 +1,346 @@
+/// The app is written in English; each entry gives the Hungarian and Romanian text.
+library;
+
+const _translations = <String, (String, String)>{
+  'Add a TMDB API key under Settings → Server first. It is used to read the details.':
+      (
+        'Előbb adj meg TMDB API-kulcsot a Beállítások → Szerver alatt.',
+        'Adaugă întâi o cheie API TMDB în Setări → Server.',
+      ),
+  'Add movies and shows with the My list button, and find them here.': (
+    'A Saját lista gombbal adhatsz hozzá filmeket és sorozatokat, amelyeket itt találsz.',
+    'Adaugă filme și seriale cu butonul Lista mea și le găsești aici.',
+  ),
+  'Add profile': ('Profil hozzáadása', 'Adaugă profil'),
+  'Addresses outside your home network must use https.': (
+    'Az otthoni hálózaton kívüli címekhez https kell.',
+    'Adresele din afara rețelei de acasă trebuie să folosească https.',
+  ),
+  'App language': ('Az alkalmazás nyelve', 'Limba aplicației'),
+  'Audio': ('Hang', 'Audio'),
+  'Audio language': ('Hang nyelve', 'Limba audio'),
+  'Back': ('Vissza', 'Înapoi'),
+  'Back 10 seconds': ('Vissza 10 másodpercet', 'Înapoi 10 secunde'),
+  'Back to profiles': ('Vissza a profilokhoz', 'Înapoi la profiluri'),
+  'Because you watched {title}': (
+    'Mivel megnézted: {title}',
+    'Pentru că ai vizionat {title}',
+  ),
+  'Cast': ('Szereplők', 'Distribuție'),
+  'Change server': ('Másik szerver', 'Schimbă serverul'),
+  'Change your own password under Profile.': (
+    'A saját jelszavad a profilodnál módosíthatod.',
+    'Schimbă-ți parola din profilul tău.',
+  ),
+  'Choose automatic or off for the graphics card.': (
+    'Válassz automatikus vagy kikapcsolt beállítást a videokártyához.',
+    'Alege automat sau oprit pentru placa video.',
+  ),
+  'Choose subtitle languages under Settings → My profile.': (
+    'Válassz feliratnyelveket a Beállítások → Profilom alatt.',
+    'Alege limbile subtitrărilor în Setări → Profilul meu.',
+  ),
+  'Choose the show itself.': ('Magát a sorozatot válaszd.', 'Alege serialul.'),
+  'Connect': ('Csatlakozás', 'Conectare'),
+  'Connect to your server': (
+    'Csatlakozás a szerveredhez',
+    'Conectează-te la serverul tău',
+  ),
+  'Connecting…': ('Csatlakozás…', 'Se conectează…'),
+  'Continue watching': ('Nézd tovább', 'Continuă vizionarea'),
+  'Director': ('Rendező', 'Regia'),
+  'Downloaded subtitles: {n}': (
+    'Letöltött feliratok: {n}',
+    'Subtitrări descărcate: {n}',
+  ),
+  'Downloads are turned off on this server.': (
+    'A letöltés ki van kapcsolva ezen a szerveren.',
+    'Descărcările sunt oprite pe acest server.',
+  ),
+  'Enter a full folder path, starting with /.': (
+    'Teljes elérési utat adj meg, / jellel kezdve.',
+    'Introdu calea completă, începând cu /.',
+  ),
+  'Enter the address of your server.': (
+    'Add meg a szervered címét.',
+    'Introdu adresa serverului.',
+  ),
+  'Enter your OpenSubtitles username and password.': (
+    'Add meg az OpenSubtitles-felhasználóneved és jelszavad.',
+    'Introdu utilizatorul și parola OpenSubtitles.',
+  ),
+  'Find more subtitles': (
+    'További feliratok keresése',
+    'Caută mai multe subtitrări',
+  ),
+  'Forward 10 seconds': ('Előre 10 másodpercet', 'Înainte 10 secunde'),
+  'Highly rated': ('Magasan értékelt', 'Cu note mari'),
+  'Home': ('Főoldal', 'Acasă'),
+  'Invalid rating.': ('Érvénytelen értékelés.', 'Evaluare nevalidă.'),
+  'Leave the username and password out of the address.': (
+    'A felhasználónevet és jelszót hagyd ki a címből.',
+    'Nu include utilizatorul și parola în adresă.',
+  ),
+  'Mark as unwatched': (
+    'Megjelölés nem megnézettként',
+    'Marchează ca nevizionat',
+  ),
+  'Mark as watched': ('Megjelölés megnézettként', 'Marchează ca vizionat'),
+  'More info': ('Részletek', 'Mai multe'),
+  'More like this': ('Hasonló címek', 'Titluri similare'),
+  'My list': ('Saját lista', 'Lista mea'),
+  'New in TV shows': ('Új a sorozatok között', 'Noutăți în seriale'),
+  'New movies': ('Új filmek', 'Filme noi'),
+  'Next episode': ('Következő epizód', 'Episodul următor'),
+  'Next: {title}': ('Következik: {title}', 'Urmează: {title}'),
+  'No matches.': ('Nincs találat.', 'Niciun rezultat.'),
+  'Off': ('Ki', 'Oprit'),
+  'Only an administrator can do that.': (
+    'Ezt csak rendszergazda teheti meg.',
+    'Doar un administrator poate face asta.',
+  ),
+  'Open your server in a web browser first and create the administrator account.':
+      (
+        'Előbb nyisd meg a szervert böngészőben, és hozd létre a rendszergazdai fiókot.',
+        'Deschide întâi serverul într-un browser și creează contul de administrator.',
+      ),
+  'OpenSubtitles did not accept that username and password.': (
+    'Az OpenSubtitles nem fogadta el a felhasználónevet és jelszót.',
+    'OpenSubtitles nu a acceptat utilizatorul și parola.',
+  ),
+  'OpenSubtitles has nothing in your languages for this title.': (
+    'Az OpenSubtitlesen ehhez a címhez nincs felirat a nyelveiden.',
+    'OpenSubtitles nu are subtitrări în limbile tale pentru acest titlu.',
+  ),
+  'Password': ('Jelszó', 'Parolă'),
+  'Paste an IMDb ID like tt0099785, or the address of the IMDb page.': (
+    'Adj meg IMDb-azonosítót (pl. tt0099785) vagy az IMDb-oldal címét.',
+    'Introdu un ID IMDb (de ex. tt0099785) sau adresa paginii IMDb.',
+  ),
+  'Play': ('Lejátszás', 'Redare'),
+  'Play now': ('Lejátszás most', 'Redă acum'),
+  'Playback speed': ('Lejátszási sebesség', 'Viteza de redare'),
+  'Popular on this server': (
+    'Népszerű ezen a szerveren',
+    'Populare pe acest server',
+  ),
+  'Preferred audio': ('Előnyben részesített hang', 'Audio preferat'),
+  'Profile names use 1 to 32 characters.': (
+    'A profilnév 1–32 karakter lehet.',
+    'Numele profilului are 1–32 caractere.',
+  ),
+  'Resume': ('Folytatás', 'Reluare'),
+  'Say whether downloads are allowed.': (
+    'Add meg, engedélyezett-e a letöltés.',
+    'Spune dacă descărcările sunt permise.',
+  ),
+  'Say whether it belongs in your list.': (
+    'Add meg, hogy a listádra kerüljön-e.',
+    'Spune dacă intră în lista ta.',
+  ),
+  'Search': ('Keresés', 'Căutare'),
+  'Search your library': ('Keress a könyvtáradban', 'Caută în bibliotecă'),
+  'Season {n}': ('{n}. évad', 'Sezonul {n}'),
+  'See episodes': ('Epizódok', 'Vezi episoadele'),
+  'Server address': ('Szerver címe', 'Adresa serverului'),
+  'Server default': ('A szerver alapértéke', 'Implicit de server'),
+  'Sign in': ('Bejelentkezés', 'Autentificare'),
+  'Sign in to OpenSubtitles again under Settings → My profile.': (
+    'Jelentkezz be újra az OpenSubtitlesbe a Beállítások → Profilom alatt.',
+    'Autentifică-te din nou la OpenSubtitles în Setări → Profilul meu.',
+  ),
+  'Sign in to continue.': (
+    'A folytatáshoz jelentkezz be.',
+    'Autentifică-te pentru a continua.',
+  ),
+  'Sign out': ('Kijelentkezés', 'Deconectare'),
+  'Skip credits': ('Stáblista átugrása', 'Sari peste generic'),
+  'Skip intro': ('Főcím átugrása', 'Sari peste intro'),
+  'Specials': ('Különkiadások', 'Speciale'),
+  'Start over': ('Elölről', 'De la început'),
+  'Subtitle downloads are not set up on this server.': (
+    'A feliratletöltés nincs beállítva ezen a szerveren.',
+    'Descărcarea subtitrărilor nu este configurată pe acest server.',
+  ),
+  'Subtitles': ('Feliratok', 'Subtitrări'),
+  'Switch or add profile': (
+    'Profilváltás vagy új profil',
+    'Schimbă sau adaugă profil',
+  ),
+  'TV show': ('Sorozat', 'Serial'),
+  'That address answers, but it is not a Cincinnemi server.': (
+    'A cím válaszol, de nem Cincinnemi szerver.',
+    'Adresa răspunde, dar nu este un server Cincinnemi.',
+  ),
+  'That copy is not ready.': (
+    'Ez a másolat még nincs kész.',
+    'Copia nu este gata.',
+  ),
+  'That does not look like a server address.': (
+    'Ez nem tűnik szervercímnek.',
+    'Aceasta nu pare o adresă de server.',
+  ),
+  'That folder does not exist, or the server may not read it.': (
+    'A mappa nem létezik, vagy a szerver nem olvashatja.',
+    'Dosarul nu există sau serverul nu îl poate citi.',
+  ),
+  'That setup code is not correct. It is printed in the server log.': (
+    'Hibás beállítókód. A szerver naplójában találod.',
+    'Cod de configurare greșit. Îl găsești în jurnalul serverului.',
+  ),
+  'That username is taken.': (
+    'Ez a felhasználónév foglalt.',
+    'Numele de utilizator este deja folosit.',
+  ),
+  'The address must start with http or https.': (
+    'A cím http vagy https előtaggal kezdődjön.',
+    'Adresa trebuie să înceapă cu http sau https.',
+  ),
+  'The file’s default': ('A fájl alapértéke', 'Implicit din fișier'),
+  'The free downloads for today are used up. Sign in to OpenSubtitles under Settings → My profile.':
+      (
+        'A mai ingyenes letöltések elfogytak. Jelentkezz be az OpenSubtitlesbe a Profilom alatt.',
+        'Descărcările gratuite de azi s-au epuizat. Autentifică-te la OpenSubtitles în Profilul meu.',
+      ),
+  'The security certificate of that address is not valid.': (
+    'A cím biztonsági tanúsítványa érvénytelen.',
+    'Certificatul de securitate al adresei nu este valid.',
+  ),
+  'The server cannot be reached. Check your connection.': (
+    'A szerver nem érhető el. Ellenőrizd a kapcsolatot.',
+    'Serverul nu poate fi contactat. Verifică conexiunea.',
+  ),
+  'The server does not have enough free disk space for this copy.': (
+    'Nincs elég szabad hely a szerveren ehhez a másolathoz.',
+    'Serverul nu are destul spațiu liber pentru această copie.',
+  ),
+  'The server is already converting as many videos as it can. Try again later, or play another title.':
+      (
+        'A szerver már a lehető legtöbb videót alakítja át. Próbáld később, vagy válassz mást.',
+        'Serverul convertește deja numărul maxim de videoclipuri. Încearcă mai târziu sau alege alt titlu.',
+      ),
+  'The server is not allowed to read that folder.': (
+    'A szerver nem olvashatja ezt a mappát.',
+    'Serverul nu are voie să citească dosarul.',
+  ),
+  'The server needs at least one administrator.': (
+    'Legalább egy rendszergazda szükséges.',
+    'Serverul are nevoie de cel puțin un administrator.',
+  ),
+  'The server sent an answer that could not be read.': (
+    'A szerver olvashatatlan választ küldött.',
+    'Serverul a trimis un răspuns care nu poate fi citit.',
+  ),
+  'The video could not be converted. The server log has the details.': (
+    'A videót nem sikerült átalakítani. A részletek a szerver naplójában.',
+    'Videoclipul nu a putut fi convertit. Detaliile sunt în jurnalul serverului.',
+  ),
+  'The video file is missing. Check that your media storage is mounted.': (
+    'Hiányzik a videófájl. Ellenőrizd, hogy a tárhely csatolva van-e.',
+    'Fișierul video lipsește. Verifică dacă stocarea este montată.',
+  ),
+  'This server is already set up.': (
+    'A szerver már be van állítva.',
+    'Serverul este deja configurat.',
+  ),
+  'This stream has ended.': (
+    'Ez a lejátszás véget ért.',
+    'Acest flux s-a încheiat.',
+  ),
+  'This video could not be played.': (
+    'Ezt a videót nem sikerült lejátszani.',
+    'Acest videoclip nu a putut fi redat.',
+  ),
+  'Too many attempts. Try again in 15 minutes.': (
+    'Túl sok próbálkozás. Próbáld 15 perc múlva.',
+    'Prea multe încercări. Încearcă peste 15 minute.',
+  ),
+  'Too many attempts. Try again later.': (
+    'Túl sok próbálkozás. Próbáld később.',
+    'Prea multe încercări. Încearcă mai târziu.',
+  ),
+  'Too many people are watching right now. An administrator can raise the limit under Settings.':
+      (
+        'Most túl sokan néznek egyszerre. A rendszergazda a Beállításokban emelheti a korlátot.',
+        'Prea mulți vizionează acum. Un administrator poate mări limita din Setări.',
+      ),
+  'Too many searches. Try again in a few minutes.': (
+    'Túl sok keresés. Próbáld néhány perc múlva.',
+    'Prea multe căutări. Încearcă peste câteva minute.',
+  ),
+  'Track {n}': ('{n}. sáv', 'Pista {n}'),
+  'Trailer': ('Előzetes', 'Trailer'),
+  'Try again': ('Újra', 'Încearcă din nou'),
+  'Type the address of your Cincinnemi server. It can be a local address, such as 192.168.1.50, or a web address, such as https://cinema.example.com.':
+      (
+        'Írd be a Cincinnemi szervered címét. Lehet helyi cím, például 192.168.1.50, vagy webcím, például https://cinema.example.com.',
+        'Scrie adresa serverului Cincinnemi. Poate fi o adresă locală, ca 192.168.1.50, sau o adresă web, ca https://cinema.example.com.',
+      ),
+  'Username': ('Felhasználónév', 'Nume de utilizator'),
+  'Usernames use 2 to 32 letters, numbers, dots, dashes or underscores.': (
+    'A felhasználónév 2–32 betű, szám, pont, kötőjel vagy aláhúzás lehet.',
+    'Numele de utilizator are 2–32 litere, cifre, puncte, cratime sau liniuțe jos.',
+  ),
+  'Watch again': ('Nézd újra', 'Vizionează din nou'),
+  'Who’s watching?': ('Ki nézi?', 'Cine vizionează?'),
+  'Wrong username or password.': (
+    'Hibás felhasználónév vagy jelszó.',
+    'Nume de utilizator sau parolă greșite.',
+  ),
+  'You already have every language you asked for.': (
+    'Minden kért nyelv már megvan.',
+    'Ai deja toate limbile cerute.',
+  ),
+  'You cannot delete your own account.': (
+    'A saját fiókodat nem törölheted.',
+    'Nu îți poți șterge propriul cont.',
+  ),
+  'You cannot remove your own administrator role.': (
+    'A saját rendszergazdai jogodat nem veheted el.',
+    'Nu îți poți elimina propriul rol de administrator.',
+  ),
+  'You have too many prepared downloads. Remove one first.': (
+    'Túl sok előkészített letöltésed van. Előbb törölj egyet.',
+    'Ai prea multe descărcări pregătite. Elimină una.',
+  ),
+  'Your current password is not correct.': (
+    'A jelenlegi jelszó nem megfelelő.',
+    'Parola actuală nu este corectă.',
+  ),
+  'Your daily OpenSubtitles download limit is used up.': (
+    'Elfogyott a napi OpenSubtitles letöltési kereted.',
+    'Ai atins limita zilnică de descărcări OpenSubtitles.',
+  ),
+  'Your library is empty': ('A könyvtárad üres', 'Biblioteca ta este goală'),
+  '{h} h {m} min': ('{h} ó {m} perc', '{h} h {m} min'),
+  '{m} min': ('{m} perc', '{m} min'),
+  'New': ('Új', 'Nou'),
+  'Play previews automatically': (
+    'Előzetesek automatikus lejátszása',
+    'Redă automat previzualizările',
+  ),
+  'On': ('Be', 'Pornit'),
+  'Turn sound on': ('Hang bekapcsolása', 'Pornește sunetul'),
+  'Turn sound off': ('Hang kikapcsolása', 'Oprește sunetul'),
+};
+
+String _language = 'en';
+
+void setLanguage(String code) =>
+    _language = const ['hu', 'ro'].contains(code) ? code : 'en';
+
+String language() => _language;
+
+/// Translates interface text, filling in {placeholders}. Unknown text stays as it is.
+String tr(String text, [Map<String, Object> values = const {}]) {
+  final entry = _translations[text];
+  final translated = switch (_language) {
+    'hu' => entry?.$1,
+    'ro' => entry?.$2,
+    _ => null,
+  };
+  return (translated ?? text).replaceAllMapped(
+    RegExp(r'\{(\w+)\}'),
+    (m) => '${values[m[1]] ?? m[0]}',
+  );
+}

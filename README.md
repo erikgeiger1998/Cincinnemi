@@ -2,9 +2,9 @@
 
 A self-hosted media server for your own movies and TV shows. It runs on your hardware,
 reads your video folders and gives everyone in your home a modern streaming interface in
-the browser, on desktop and phone.
+the browser, and in apps for phones, tablets and televisions.
 
-Current version: 0.3.1. The project is young, so please report problems you find.
+Current version: 0.4.0. The project is young, so please report problems you find.
 
 ## Contents
 
@@ -12,6 +12,7 @@ Current version: 0.3.1. The project is young, so please report problems you find
 - [Requirements](#requirements)
 - [Installation](#installation)
 - [First steps](#first-steps)
+- [Apps](#apps)
 - [Organising your files](#organising-your-files)
 - [Using Cincinnemi](#using-cincinnemi)
 - [Configuration](#configuration)
@@ -25,6 +26,9 @@ Current version: 0.3.1. The project is young, so please report problems you find
 
 **Browsing**
 - Official wide artwork and title logos on the home page and title pages
+- Moving previews behind the home page banner and title pages, with sound on request
+- The selected poster grows and starts playing, with a mouse, a remote or a long press
+- **Surprise me** picks something to watch, and recent additions are marked **New**
 - Trailers, when TMDB lists one
 - Featured titles, continue watching, new additions, popular titles and highly rated ones
 - A row for every category in your library, on the home page and the movie and show pages
@@ -45,6 +49,10 @@ Current version: 0.3.1. The project is young, so please report problems you find
 - A "Who's watching?" screen for shared devices
 - Interface in English, Hungarian and Romanian, with official titles and descriptions in
   each profile's language
+
+**Apps**
+- iPhone, iPad, Android phones and tablets, Google TV and LG webOS televisions
+- Connects to a server on your home network or at your own `https://` address
 
 **Library**
 - Reads movie and TV folders, `.nfo` files and local artwork
@@ -142,6 +150,97 @@ Open <http://127.0.0.1:8484> and enter the setup code printed in the terminal.
    for covers and descriptions. It is free for non-commercial use.
 5. Under **Settings → People**, create a profile for everyone who will watch.
 
+## Apps
+
+Every app first asks for the address of your server. At home that can be a local address
+such as `192.168.1.50`; from elsewhere, use your `https://` address. Plain `http` is
+accepted only for addresses inside a home network.
+
+Update the server before installing the apps: they need version 0.4.0 or newer.
+
+The apps are not in any store. You build them from this repository.
+
+### iPhone, iPad, Android and Google TV
+
+You need [Flutter](https://docs.flutter.dev/get-started/install), then:
+
+```bash
+cd apps/mobile
+```
+
+```bash
+flutter pub get
+```
+
+**Android phones, tablets and Google TV** need Android Studio or the Android SDK:
+
+```bash
+flutter build apk --release
+```
+
+The file is `build/app/outputs/flutter-apk/app-release.apk`. Copy it to a phone and open
+it, allowing installation from that source. For a television, turn on developer options
+and network debugging on the TV, then:
+
+```bash
+adb connect <tv-address>
+```
+
+```bash
+adb install build/app/outputs/flutter-apk/app-release.apk
+```
+
+The release build is signed with the debug key of the computer that built it. An update
+built on another computer needs the old app removed first. To publish in a store, set up
+[your own signing key](https://docs.flutter.dev/deployment/android).
+
+**iPhone and iPad** need a Mac with Xcode. Open `ios/Runner.xcworkspace`, choose your
+team under **Signing & Capabilities**, change the bundle identifier if Xcode asks for a
+unique one, then connect the device and run:
+
+```bash
+flutter run --release
+```
+
+With a free Apple account the app stops opening after seven days and has to be installed
+again. A paid developer account removes that limit and allows TestFlight.
+
+### LG television
+
+webOS 23 (2023 models) or newer is recommended.
+
+1. On the TV, install **Developer Mode** from the LG Content Store, sign in with a free
+   [LG developer account](https://webostv.developer.lge.com), and turn on
+   **Dev Mode Status** and **Key Server**.
+2. On your computer, install LG's tools and add the TV, using the address and passphrase
+   shown on its screen:
+
+```bash
+npm install -g @webos-tools/cli
+```
+
+```bash
+ares-setup-device
+```
+
+```bash
+ares-novacom --device <tv-name> --getkey
+```
+
+3. Build and install the app:
+
+```bash
+ares-package apps/webos -o apps/dist
+```
+
+```bash
+ares-install --device <tv-name> apps/dist/org.cincinnemi.tv_0.4.0_all.ipk
+```
+
+LG ends developer sessions after a while and then removes such apps. Extend the session
+in the Developer Mode app before it runs out. The TV's web browser also works: open your
+server's address with `?tv=1` at the end for remote control navigation.
+
 ## Organising your files
 
 ```
@@ -178,6 +277,27 @@ profile's language where one exists. Until then, a frame from the video is shown
 The **Trailer** button appears when TMDB lists a YouTube trailer. Nothing is loaded from
 YouTube until someone presses it; pressing it connects that browser to YouTube, which
 learns the address of your server's site.
+
+### Previews
+
+The banner on the home page and the picture on a title page start moving after a moment,
+and so does a poster selected with a remote, the mouse or a long press. Previews start
+silent; the speaker button turns the sound on.
+
+The server makes them from your own files:
+
+- A trailer kept with a film is used when there is one: `Film Name (2019)-trailer.mp4`
+  beside it, or `trailer.mp4` or a `Trailers` folder in the film's own folder.
+- Otherwise short moments from the first two thirds of the film are joined together.
+- A show is previewed with its first episode.
+
+Previews for what is on the home page are prepared ahead, one at a time at low priority,
+and others when someone first looks at them, which can take a minute. They are kept in
+the data folder, up to 5 GB by default; the least used ones are removed first. Check that
+the disk has room, or change `CINCINNEMI_PREVIEW_CACHE_GB`.
+
+Each person can stop previews from playing under **Settings → My profile**, and an
+administrator can turn them off under **Settings → Server**.
 
 ### Downloads
 
@@ -282,6 +402,8 @@ in the app under **Settings** take priority over this file.
 | `CINCINNEMI_HWACCEL` | `auto` | `off` converts on the processor only |
 | `CINCINNEMI_VAAPI_DEVICE` | `/dev/dri/renderD128` | Graphics device |
 | `CINCINNEMI_ALLOW_DOWNLOADS` | `1` | `0` turns downloads off |
+| `CINCINNEMI_PREVIEWS` | `1` | `0` turns previews off |
+| `CINCINNEMI_PREVIEW_CACHE_GB` | `5` | Disk space previews may use |
 
 ## Updating and backups
 
@@ -342,7 +464,8 @@ audit.
 - Without a card that supports tone mapping, converted HDR video looks washed out
 - Offline watching saves files to the device; there is no offline mode inside the app
 - Picture-based subtitles (PGS, VobSub) are not shown
-- No TV, Android or iOS apps, music, live TV or parental controls
+- The apps have to be built and installed by hand; there is no Apple TV or Samsung app
+- No music, live TV or parental controls
 - No Docker image
 
 ## Development
@@ -367,8 +490,20 @@ npm run check
 | --- | --- |
 | `server/` | TypeScript that Node.js runs directly: scanning, accounts, playback, metadata |
 | `web/` | The React interface. Translations are in `web/src/translations.ts` |
+| `apps/mobile/` | The Flutter app for iOS, iPadOS, Android and Google TV |
+| `apps/webos/` | The LG television app, which opens the web interface |
 | `test/` | Tests that generate their own video files |
 | `deploy/` | Install script, service definition and example settings |
+
+The app has its own checks, run inside `apps/mobile`:
+
+```bash
+flutter analyze
+```
+
+```bash
+flutter test
+```
 
 To add a language, add its column in `web/src/translations.ts`, list it in
 `web/src/i18n.ts` and in `APP_LANGUAGES` in `server/languages.ts`.

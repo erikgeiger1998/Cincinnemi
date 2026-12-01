@@ -16,7 +16,8 @@ import { audioTracks, Library, subtitleTracks, toCard, type ItemRow } from './li
 import { inputArgs, run, type Marker } from './media.ts';
 import { findImdbId } from './names.ts';
 import { SubtitleService } from './opensubtitles.ts';
-import { HLS_FILE, planPlayback, Transcoder, type Playable, type Window } from './playback.ts';
+import { Previews, type PreviewSource } from './previews.ts';
+import { HLS_FILE, planPlayback, readCapabilities, Transcoder, type Playable, type Window } from './playback.ts';
 import { createRouter } from './router.ts';
 import { Scanner } from './scanner.ts';
 import { applyStoredSettings } from './settings.ts';
@@ -24,6 +25,7 @@ import { needsConversion, readTextSubtitle, toWebVtt } from './subtitles.ts';
 import { matchByImdb, unmatchedWhere } from './tmdb.ts';
 import { describeTracks } from './tracks.ts';
 import type { User } from './users.ts';
+import { VERSION } from './version.ts';
 
 export async function createApp(
   db: Db,
@@ -40,6 +42,8 @@ export async function createApp(
   await transcoder.prepare();
   const downloads = new Downloads(config, () => hardware);
   await downloads.prepare();
+  const previews = new Previews(config, () => hardware, () => transcoder.converting);
+  await previews.prepare();
   await mkdir(join(config.dataDir, 'subtitles'), { recursive: true });
   await subtitles.prepare();
 
@@ -96,7 +100,12 @@ export async function createApp(
     return found?.index ?? Math.max(0, media.audio.findIndex((track) => track.isDefault));
   };
 
-  open('GET', /^\/api\/health$/, ({ res }) => sendJson(res, 200, { ok: true }));
+  // Apps use this to check that an address really is a Cincinnemi server.
+  open('GET', /^\/api\/health$/, ({ res }) => {
+    // The TV app asks from its own pages, so this one public answer may be read from anywhere.
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    sendJson(res, 200, { ok: true, app: 'cincinnemi', version: VERSION });
+  });
 
   // ---- Library ----
 
@@ -104,7 +113,65 @@ export async function createApp(
     db.prepare(`SELECT id, kind, title, year FROM items WHERE ${unmatchedWhere} ORDER BY title`).all();
 
   signedIn('GET', /^\/api\/home$/, ({ res }, user) => {
-    sendJson(res, 200, { ...library.home(user.id), unmatched: user.isAdmin ? unmatched().length : 0 });
+    const home = library.home(user.id);
+    sendJson(res, 200, { ...home, unmatched: user.isAdmin ? unmatched().length : 0 });
+    if (!user.preferences.autoplayPreviews) return;
+    // Previews for what is on screen are prepared ahead, the large pictures first.
+    const shown = [...home.hero, ...home.rows.flatMap((row) => row.items.slice(0, 6))];
+    prepareAhead(user, [...new Set(shown.map((card) => card.id))].slice(0, 30)).catch((error: unknown) =>
+      console.error('Preparing previews failed:', error),
+    );
+  });
+
+  /** The file a title's preview is made from: for a show, its first episode. */
+  const previewSource = (user: User, id: number): PreviewSource | null => {
+    let item = library.item(user.id, id);
+    if (item?.kind === 'show') {
+      const episodes = library.episodes(user.id, item.id);
+      item = episodes.find((episode) => episode.season !== 0) ?? episodes[0];
+    }
+    if (!item?.path) return null;
+    const tracks = audioTracks(item);
+    // The preview is shared by everyone, so it speaks the server's language when the file does.
+    const wanted = config.tmdbLanguage.slice(0, 2);
+    const spoken = tracks.findIndex((track) => languageKey(track.language) === wanted);
+    return {
+      id: item.id,
+      path: item.path,
+      signature: item.signature ?? '',
+      duration: item.duration ?? 0,
+      hdr: item.hdr === 1,
+      audio: tracks.length ? Math.max(0, spoken >= 0 ? spoken : tracks.findIndex((track) => track.isDefault)) : null,
+    };
+  };
+
+  const prepareAhead = async (user: User, ids: number[]) => {
+    for (const id of ids) {
+      const source = previewSource(user, id);
+      if (source) await previews.get(source, false);
+    }
+  };
+
+  signedIn('GET', /^\/api\/items\/(\d+)\/preview$/, async ({ res, params }, user) => {
+    const source = previewSource(user, findItem(user, params[0]).id);
+    const state = source ? await previews.get(source, true) : ({ status: 'unavailable' } as const);
+    sendJson(res, 200, {
+      status: state.status,
+      url: state.status === 'ready' ? `/api/previews/${state.key}.mp4` : null,
+    });
+  });
+
+  signedIn('GET', /^\/api\/previews\/([\w-]+)\.mp4$/, async ({ req, res, params }) => {
+    const file = previews.file(params[0]!);
+    if (!file) throw new HttpError(404, 'No such preview.');
+    // A changed video gets a new address, so the file behind one never changes.
+    await sendFile(req, res, file, { 'Cache-Control': 'private, max-age=604800' });
+  });
+
+  signedIn('GET', /^\/api\/surprise$/, ({ res }, user) => {
+    const card = library.surprise(user.id);
+    if (!card) throw new HttpError(404, 'Your library is empty');
+    sendJson(res, 200, card);
   });
 
   adminOnly('GET', /^\/api\/unmatched$/, ({ res }) => sendJson(res, 200, unmatched()));
@@ -265,8 +332,7 @@ export async function createApp(
       Number.isInteger(body.audio) && media.audio[body.audio as number]
         ? (body.audio as number)
         : preferredAudio(user, media);
-    const caps = (typeof body.caps === 'object' && body.caps ? body.caps : {}) as Record<string, unknown>;
-    let plan = planPlayback(media, audioIndex, { hevc: caps.hevc === true, av1: caps.av1 === true });
+    let plan = planPlayback(media, audioIndex, readCapabilities(body.caps));
     // The player asks for a full conversion after the browser rejects the first attempt.
     if (body.compatible === true) plan = { mode: 'hls', copyVideo: false };
 
@@ -548,6 +614,7 @@ export async function createApp(
       clearInterval(scanTimer);
       await transcoder.close();
       await downloads.close();
+      await previews.close();
       server.closeAllConnections();
       await new Promise<void>((done) => server.close(() => done()));
     },

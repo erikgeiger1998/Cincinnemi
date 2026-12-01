@@ -15,6 +15,7 @@ const FIELDS = {
   scanIntervalMinutes: (v: unknown) => isWhole(v, 0, 10_080),
   hwaccel: (v: unknown) => v === 'auto' || v === 'off',
   allowDownloads: (v: unknown) => typeof v === 'boolean',
+  previews: (v: unknown) => typeof v === 'boolean',
 } satisfies Partial<Record<keyof Config, (value: unknown) => boolean>>;
 
 type Field = keyof typeof FIELDS;
@@ -28,6 +29,7 @@ const MESSAGES: Record<Field, string> = {
   scanIntervalMinutes: 'The scan interval must be from 0 to 10080 minutes.',
   hwaccel: 'Choose automatic or off for the graphics card.',
   allowDownloads: 'Say whether downloads are allowed.',
+  previews: 'Say whether previews are prepared.',
 };
 
 const isWhole = (v: unknown, min: number, max: number) =>
@@ -73,4 +75,5 @@ export const publicSettings = (config: Config) => ({
   scanIntervalMinutes: config.scanIntervalMinutes,
   hwaccel: config.hwaccel,
   allowDownloads: config.allowDownloads,
+  previews: config.previews,
 });

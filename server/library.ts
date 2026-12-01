@@ -24,6 +24,8 @@ export interface ItemRow {
   subtitles: string | null;
   signature: string | null;
   added_at: number;
+  /** 1 when it arrived after the library was first filled. */
+  later: number;
   position: number | null;
   watched: number | null;
   hidden: number | null;
@@ -56,7 +58,8 @@ const SELECT = `
     COALESCE(text.trailer, items.trailer) AS trailer,
     COALESCE(show_text.title, show.title) AS show_title,
     show.poster AS show_poster, show.backdrop AS show_backdrop,
-    my_list.added_at AS listed_at, reactions.value AS reaction
+    my_list.added_at AS listed_at, reactions.value AS reaction,
+    items.added_at > (SELECT MIN(added_at) FROM items) + 86400000 AS later
   FROM items
   CROSS JOIN viewer
   LEFT JOIN progress ON progress.item_id = items.id AND progress.user_id = viewer.id
@@ -67,6 +70,7 @@ const SELECT = `
   LEFT JOIN translations AS show_text ON show_text.item_id = show.id AND show_text.language = viewer.language`;
 
 const TOP_DAYS = 30;
+const NEW_FOR_MS = 14 * 86_400_000;
 const CATEGORY_ROWS = 14;
 const TITLES = `WHERE items.kind IN ('movie', 'show')`;
 
@@ -103,6 +107,8 @@ export function toCard(row: ItemRow) {
     watched: row.watched === 1,
     inList: row.listed_at !== null,
     reaction: row.reaction ?? 0,
+    // The first filling of a library is not news.
+    isNew: row.later === 1 && Date.now() - row.added_at < NEW_FOR_MS,
     showId: row.parent_id,
     showTitle: row.show_title,
     season: row.season,
@@ -294,6 +300,16 @@ export class Library {
       .filter((entry) => entry.score > 0)
       .sort((a, b) => b.score - a.score || (b.row.rating ?? 0) - (a.row.rating ?? 0))
       .map((entry) => entry.row);
+  }
+
+  /** One movie or show picked at random, preferring what the viewer has not seen. */
+  surprise(userId: number): Card | undefined {
+    const [row] = this.#query(
+      userId,
+      `${TITLES} AND COALESCE(reactions.value, 0) != -1
+       ORDER BY COALESCE(progress.watched, 0), random() LIMIT 1`,
+    );
+    return row && toCard(row);
   }
 
   similar(userId: number, source: ItemRow): Card[] {

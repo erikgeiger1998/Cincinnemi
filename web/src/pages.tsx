@@ -3,9 +3,10 @@ import { api, type Card, type Detail, type Home, type User } from './api.ts';
 import { Art, Facts, Hero, Icon, Link, ListButton, Notice, Row, Spinner, Tile } from './components.tsx';
 import { episodeCode, length, progressOf, timeLeft } from './format.ts';
 import { navigate, useApi } from './hooks.ts';
-import { t } from './i18n.ts';
+import { language, t } from './i18n.ts';
 import { MatchForm } from './match.tsx';
 import { DownloadButton, TitleHeading, TrailerButton } from './media.tsx';
+import { useBackdropPreview } from './preview.tsx';
 
 function Failed({ error, retry }: { error: string; retry: () => void }) {
   return (
@@ -18,6 +19,23 @@ function Failed({ error, retry }: { error: string; retry: () => void }) {
   );
 }
 
+/** The outline of the home page, shown while it loads. */
+const HomeSkeleton = () => (
+  <div className="skeleton" role="status" aria-label={t('Loading')}>
+    <div className="bone hero-bone" />
+    {[0, 1].map((row) => (
+      <div className="bone-row" key={row}>
+        <div className="bone line" />
+        <div className="bones">
+          {Array.from({ length: 8 }, (_, i) => (
+            <div className="bone" key={i} />
+          ))}
+        </div>
+      </div>
+    ))}
+  </div>
+);
+
 export function HomePage({ user }: { user: User }) {
   const { data, error, reload } = useApi<Home>('/home');
   const empty = data !== undefined && !data.rows.length;
@@ -27,7 +45,7 @@ export function HomePage({ user }: { user: User }) {
     return () => clearInterval(timer);
   }, [empty, reload]);
 
-  if (!data) return error ? <Failed error={error} retry={reload} /> : <Spinner />;
+  if (!data) return error ? <Failed error={error} retry={reload} /> : <HomeSkeleton />;
   if (empty) {
     return (
       <Notice title={t('Your library is empty')}>
@@ -167,6 +185,29 @@ export function SearchPage({ query }: { query: string }) {
   );
 }
 
+/** The large picture of a title, which starts moving after a moment. */
+function Showcase({ card, children }: { card: Detail; children: React.ReactNode }) {
+  const preview = useBackdropPreview(card.id, 2500);
+  return (
+    <header ref={preview.ref} className={preview.playing ? 'hero detail playing' : 'hero detail'}>
+      <div className="hero-art">
+        <Art src={card.backdrop} title="" />
+        {preview.video}
+      </div>
+      <div className="hero-text">{children}</div>
+      <div className="hero-corner">{preview.buttons}</div>
+    </header>
+  );
+}
+
+/** When something started now would be over. */
+function endsAt(card: Card): string | undefined {
+  const left = (card.duration ?? 0) - card.position;
+  if (left <= 0) return undefined;
+  const time = new Date(Date.now() + left * 1000).toLocaleTimeString(language(), { hour: '2-digit', minute: '2-digit' });
+  return t('Ends at {time}', { time });
+}
+
 export function TitlePage({ id, admin, downloads }: { id: string; admin: boolean; downloads: boolean }) {
   const { data, error, reload } = useApi<Detail>(`/items/${id}`);
   const [season, setSeason] = useState<number | null>(null);
@@ -198,13 +239,9 @@ export function TitlePage({ id, admin, downloads }: { id: string; admin: boolean
 
   return (
     <>
-      <header className="hero detail">
-        <div className="hero-art">
-          <Art src={data.backdrop} title="" />
-        </div>
-        <div className="hero-text">
+      <Showcase card={data}>
           <TitleHeading card={data} />
-          <Facts card={data} />
+          <Facts card={data} ends={data.kind === 'movie' ? endsAt(data) : undefined} />
           {data.kind === 'movie' && progressOf(data) > 0 && (
             <div className="resume">
               <span className="progress">
@@ -277,8 +314,7 @@ export function TitlePage({ id, admin, downloads }: { id: string; admin: boolean
           {data.subtitles && data.subtitles.length > 0 && (
             <p className="muted">{t('Subtitles: {list}', { list: data.subtitles.join(', ') })}</p>
           )}
-        </div>
-      </header>
+      </Showcase>
 
       {data.kind === 'show' && (
         <main className="page episodes">

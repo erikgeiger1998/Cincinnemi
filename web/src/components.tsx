@@ -3,45 +3,12 @@ import { api, type Card } from './api.ts';
 import { episodeCode, length, progressOf, quality, timeLeft } from './format.ts';
 import { navigate } from './hooks.ts';
 import { t } from './i18n.ts';
+import { Icon } from './icons.tsx';
 import { TitleHeading, TrailerButton } from './media.tsx';
+import { usePeek } from './peek.tsx';
+import { PreviewVideo, useBackdropPreview, usePreview } from './preview.tsx';
 
-const PATHS = {
-  play: 'M8 5v14l11-7z',
-  pause: 'M6 5h4v14H6zM14 5h4v14h-4z',
-  info: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2zm0-8h-2V7h2z',
-  back: 'M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z',
-  left: 'M15.4 7.4 14 6l-6 6 6 6 1.4-1.4-4.6-4.6z',
-  right: 'M8.6 16.6 10 18l6-6-6-6-1.4 1.4 4.6 4.6z',
-  search: 'M15.5 14h-.8l-.3-.3a6.5 6.5 0 1 0-.7.7l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z',
-  check: 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z',
-  rewind: 'M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z',
-  forward: 'M12 5V1l5 5-5 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z',
-  next: 'M6 18l8.5-6L6 6zM16 6h2v12h-2z',
-  volume: 'M3 9v6h4l5 5V4L7 9zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z',
-  muted: 'M3 9v6h4l5 5V4L7 9zm18.6 0L20.2 7.600 17.800 10l-2.400-2.400L14 9l2.400 2.400L14 13.8l1.400 1.400 2.400-2.400 2.400 2.400 1.400-1.400-2.400-2.400z',
-  captions: 'M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.500v-.500h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1zm7 0h-1.500v-.500h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1z',
-  audio: 'M12 3v10.600A4 4 0 1 0 14 17V7h4V3z',
-  fullscreen: 'M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z',
-  close: 'M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z',
-  plus: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z',
-  edit: 'M3 17.2V21h3.8L17.8 9.9l-3.7-3.7zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.7 3.7z',
-  lock: 'M18 8h-1V6a5 5 0 0 0-10 0v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zm-9-2a3 3 0 0 1 6 0v2H9z',
-  up: 'M2 21h4V9H2zm20-11a2 2 0 0 0-2-2h-6.3l1-4.6V3a1.500 1.500 0 0 0-.4-1l-1.100-1-6.6 6.6A2 2 0 0 0 8 9v10a2 2 0 0 0 2 2h9a2 2 0 0 0 1.800-1.200l3-7.100a2 2 0 0 0 .2-.7z',
-  down: 'M22 3h-4v12h4zM2 14a2 2 0 0 0 2 2h6.3l-1 4.6v.4a1.500 1.500 0 0 0 .4 1l1.100 1 6.6-6.6a2 2 0 0 0 .6-1.400V5a2 2 0 0 0-2-2H7a2 2 0 0 0-1.800 1.200l-3 7.100a2 2 0 0 0-.2.7z',
-  pip: 'M19 11h-8v6h8zm4 8V5a2 2 0 0 0-2-2H3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2zm-2 0H3V5h18z',
-  speed: 'M20.4 8.6l-1.2 1.8a8 8 0 0 1-.2 7.6H5.100A8 8 0 0 1 15.6 6.900l1.800-1.200A10 10 0 0 0 3.4 19a2 2 0 0 0 1.700 1h13.900a2 2 0 0 0 1.700-1 10 10 0 0 0-.3-10.4zM10.600 15.400a2 2 0 0 0 2.800 0l5.700-8.500-8.500 5.700a2 2 0 0 0 0 2.800z',
-  download: 'M19 9h-4V3H9v6H5l7 7zM5 18v2h14v-2z',
-  film: 'M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V4z',
-  folder: 'M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z',
-};
-
-export function Icon({ name }: { name: keyof typeof PATHS }) {
-  return (
-    <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path d={PATHS[name]} />
-    </svg>
-  );
-}
+export { Icon };
 
 export function Link({ to, children, ...rest }: { to: string } & AnchorHTMLAttributes<HTMLAnchorElement>) {
   return (
@@ -74,26 +41,50 @@ export function Art({ src, title }: { src: string | null; title: string }) {
   );
 }
 
+/** One line about a title, for under a chosen poster. */
+const summary = (card: Card) =>
+  [
+    card.rating ? `★ ${card.rating.toFixed(1)}` : '',
+    card.year,
+    card.kind !== 'show' && card.duration ? length(card.duration) : '',
+    ...card.genres.slice(0, 2),
+  ]
+    .filter(Boolean)
+    .join('  ·  ');
+
 export function Tile({
   card,
   wide = false,
+  chosen = false,
   onRemove,
 }: {
   card: Card;
   wide?: boolean;
+  /** Selected with a remote or the keyboard: shown larger, with a moving preview. */
+  chosen?: boolean;
   onRemove?: (card: Card) => void;
 }) {
   const episode = card.kind === 'episode';
   const name = episode ? (card.showTitle ?? card.title) : card.title;
   const progress = progressOf(card);
-  const detail = episode ? `${episodeCode(card)} · ${card.title}` : (card.year ?? '\u00a0');
+  const detail = episode ? `${episodeCode(card)} · ${card.title}` : (card.year ?? ' ');
+  const preview = usePreview(chosen ? card.id : null, 900);
+  const opens = wide && card.kind !== 'show' ? `/watch/${card.id}` : `/title/${episode ? card.showId : card.id}`;
+  const peek = usePeek(card, opens);
   const tile = (
-    <Link
-      to={wide && card.kind !== 'show' ? `/watch/${card.id}` : `/title/${episode ? card.showId : card.id}`}
-      className={wide ? 'tile wide' : 'tile'}
-    >
+    <Link to={opens} className={wide ? 'tile wide' : 'tile'} {...peek.handlers}>
       <div className="frame">
         <Art src={wide ? (card.backdrop ?? card.poster) : (card.poster ?? card.backdrop)} title={name} />
+        {chosen && (
+          <span className="expanded">
+            <Art src={card.backdrop ?? card.poster} title="" />
+            {preview && <PreviewVideo src={preview} />}
+            <span className="shade">
+              {card.logo ? <img src={card.logo} alt="" /> : <b>{name}</b>}
+            </span>
+          </span>
+        )}
+        {card.isNew && !card.watched && !progress && <span className="new">{t('New')}</span>}
         {card.watched && !progress && (
           <span className="badge" title={t('Watched')}>
             <Icon name="check" />
@@ -106,14 +97,22 @@ export function Tile({
         )}
       </div>
       <strong>{name}</strong>
-      <small>{detail}</small>
+      <small>{chosen && !episode ? summary(card) : detail}</small>
       {wide && <small className="left">{timeLeft(card) || (episode ? t('Next episode') : '')}</small>}
     </Link>
   );
-  if (!onRemove) return tile;
+  if (!onRemove) {
+    return (
+      <>
+        {tile}
+        {peek.card}
+      </>
+    );
+  }
   return (
     <div className="removable">
       {tile}
+      {peek.card}
       <button
         className="remove"
         aria-label={t('Remove {title} from Continue watching', { title: name })}
@@ -144,6 +143,16 @@ export function ListButton({ card, onChange }: { card: Card; onChange?: () => vo
   );
 }
 
+/** Focus from a remote or the keyboard, as opposed to a click or a tap. */
+function selectedWithoutPointer(element: Element): boolean {
+  if (document.documentElement.classList.contains('tv')) return true;
+  try {
+    return element.matches(':focus-visible');
+  } catch {
+    return false;
+  }
+}
+
 export function Row({
   title,
   items,
@@ -159,8 +168,28 @@ export function Row({
   onRemove?: (card: Card) => void;
 }) {
   const track = useRef<HTMLDivElement>(null);
+  const [chosen, setChosen] = useState<number | null>(null);
   const scroll = (direction: number) =>
     track.current?.scrollBy({ left: direction * track.current.clientWidth * 0.85, behavior: 'smooth' });
+
+  // The chosen poster stays at the start of the row while the others slide past it.
+  useEffect(() => {
+    const row = track.current;
+    const index = items.findIndex((card) => card.id === chosen);
+    if (!row || index < 0) return;
+    const reveal = () => {
+      const cells = [...row.children] as HTMLElement[];
+      const usual = Math.min(...cells.map((cell) => cell.offsetWidth));
+      const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+      row.scrollTo({ left: index * (usual + gap), behavior: 'smooth' });
+    };
+    reveal();
+    // Again once the poster has grown, as the end of the row has only then moved far enough.
+    const timer = setTimeout(reveal, 320);
+    return () => clearTimeout(timer);
+  }, [chosen, items]);
+
+  const kind = ranked ? 'track charts' : wide || onRemove ? 'track wides' : 'track posters';
   return (
     <section className="row">
       <h2>{title}</h2>
@@ -168,17 +197,27 @@ export function Row({
         <button className="arrow left" aria-label={t('Scroll {title} back', { title })} onClick={() => scroll(-1)}>
           <Icon name="left" />
         </button>
-        <div className="track" ref={track}>
-          {items.map((card, index) =>
-            ranked ? (
-              <div className="ranked" key={card.id}>
-                <span aria-label={`#${index + 1}`}>{index + 1}</span>
-                <Tile card={card} />
-              </div>
-            ) : (
-              <Tile key={card.id} card={card} wide={wide} onRemove={onRemove} />
-            ),
-          )}
+        <div className={chosen === null ? kind : `${kind} choosing`} ref={track}>
+          {items.map((card, index) => (
+            <div
+              key={card.id}
+              className={`cell${ranked ? ' ranked' : ''}${chosen === card.id ? ' chosen' : ''}`}
+              // The check on containment ignores the floating card, which lives elsewhere on the page.
+              onFocus={(event) => {
+                if (event.currentTarget.contains(event.target) && selectedWithoutPointer(event.target)) {
+                  setChosen(card.id);
+                }
+              }}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) {
+                  setChosen((now) => (now === card.id ? null : now));
+                }
+              }}
+            >
+              {ranked && <span aria-label={`#${index + 1}`}>{index + 1}</span>}
+              <Tile card={card} wide={wide} chosen={chosen === card.id} onRemove={onRemove} />
+            </div>
+          ))}
         </div>
         <button className="arrow right" aria-label={t('Scroll {title} forward', { title })} onClick={() => scroll(1)}>
           <Icon name="right" />
@@ -188,7 +227,7 @@ export function Row({
   );
 }
 
-export function Facts({ card }: { card: Card }) {
+export function Facts({ card, ends }: { card: Card; ends?: string }) {
   return (
     <p className="facts">
       {card.rating ? <span className="rating">★ {card.rating.toFixed(1)}</span> : null}
@@ -198,6 +237,7 @@ export function Facts({ card }: { card: Card }) {
       {card.genres.slice(0, 3).map((genre) => (
         <span key={genre}>{genre}</span>
       ))}
+      {ends && <span className="ends">{ends}</span>}
     </p>
   );
 }
@@ -205,24 +245,40 @@ export function Facts({ card }: { card: Card }) {
 export function Hero({ items }: { items: Card[] }) {
   const [index, setIndex] = useState(0);
   const [held, setHeld] = useState(false);
+  const [quiet, setQuiet] = useState(false);
+  const card = items[index % Math.max(1, items.length)];
+  const holding = useRef(false);
+  holding.current = held;
+  const preview = useBackdropPreview(card?.id ?? 0, 1800, () => {
+    if (items.length > 1 && !holding.current) setIndex((i) => i + 1);
+  });
   useEffect(() => {
-    if (held || items.length < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    // The picture stays while a window is open over it.
-    const timer = setInterval(() => !document.querySelector('dialog[open]') && setIndex((i) => i + 1), 9000);
-    return () => clearInterval(timer);
-  }, [held, items.length]);
-  const card = items[index % items.length];
+    if (held || preview.busy || !preview.watching || items.length < 2) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const timer = setTimeout(() => setIndex((i) => i + 1), 9000);
+    return () => clearTimeout(timer);
+  }, [held, preview.busy, preview.watching, items.length, index]);
+  // Once the video has run for a while, the words step back to let it be seen.
+  useEffect(() => {
+    setQuiet(false);
+    if (!preview.playing) return;
+    const timer = setTimeout(() => setQuiet(true), 6000);
+    return () => clearTimeout(timer);
+  }, [preview.playing]);
   if (!card) return null;
   return (
     <header
-      className="hero"
-      onPointerEnter={() => setHeld(true)}
+      ref={preview.ref}
+      className={`hero${preview.playing ? ' playing' : ''}${quiet ? ' quiet' : ''}`}
+      onPointerEnter={(event) => event.pointerType === 'mouse' && setHeld(true)}
       onPointerLeave={() => setHeld(false)}
+      // The picture does not change under someone who is choosing a button.
       onFocus={() => setHeld(true)}
       onBlur={() => setHeld(false)}
     >
       <div className="hero-art" key={card.id}>
         <Art src={card.backdrop} title="" />
+        {preview.video}
       </div>
       <div className="hero-text">
         <span className="eyebrow">{t(card.kind === 'show' ? 'TV show' : 'Movie')}</span>
@@ -242,18 +298,21 @@ export function Hero({ items }: { items: Card[] }) {
           <ListButton key={card.id} card={card} />
         </div>
       </div>
-      {items.length > 1 && (
-        <div className="dots">
-          {items.map((item, i) => (
-            <button
-              key={item.id}
-              aria-label={t('Show {title}', { title: item.title })}
-              aria-current={i === index % items.length}
-              onClick={() => setIndex(i)}
-            />
-          ))}
-        </div>
-      )}
+      <div className="hero-corner">
+        {preview.buttons}
+        {items.length > 1 && (
+          <div className="dots">
+            {items.map((item, i) => (
+              <button
+                key={item.id}
+                aria-label={t('Show {title}', { title: item.title })}
+                aria-current={i === index % items.length}
+                onClick={() => setIndex(i)}
+              />
+            ))}
+          </div>
+        )}
+      </div>
     </header>
   );
 }

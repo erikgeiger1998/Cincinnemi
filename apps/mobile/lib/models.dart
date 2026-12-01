@@ -1,0 +1,197 @@
+typedef Json = Map<String, dynamic>;
+
+double _number(Object? value) => (value as num?)?.toDouble() ?? 0;
+
+class Preferences {
+  Preferences(Json json)
+    : subtitleLanguage = json['subtitleLanguage'] as String? ?? '',
+      audioLanguage = json['audioLanguage'] as String? ?? '',
+      appLanguage = json['appLanguage'] as String? ?? '',
+      autoplayPreviews = json['autoplayPreviews'] != false;
+  final String subtitleLanguage;
+  final String audioLanguage;
+  final String appLanguage;
+  final bool autoplayPreviews;
+}
+
+class User {
+  User(Json json)
+    : id = json['id'] as int,
+      username = json['username'] as String,
+      name = json['name'] as String,
+      avatar = json['avatar'] as int,
+      isAdmin = json['isAdmin'] == true,
+      preferences = Preferences(json['preferences'] as Json? ?? {});
+  final int id;
+  final String username;
+  final String name;
+  final int avatar;
+  final bool isAdmin;
+  final Preferences preferences;
+}
+
+class Profile {
+  Profile(Json json)
+    : id = json['id'] as int,
+      username = json['username'] as String,
+      name = json['name'] as String,
+      avatar = json['avatar'] as int,
+      needsPassword = json['needsPassword'] == true;
+  final int id;
+  final String username;
+  final String name;
+  final int avatar;
+  final bool needsPassword;
+}
+
+class ServerStatus {
+  ServerStatus(Json json)
+    : setupRequired = json['setupRequired'] == true,
+      user = json['user'] == null ? null : User(json['user'] as Json),
+      profiles = [
+        for (final p in json['profiles'] as List? ?? []) Profile(p as Json),
+      ];
+  final bool setupRequired;
+  final User? user;
+  final List<Profile> profiles;
+}
+
+/// A movie, show or episode.
+class Item {
+  Item(Json json)
+    : id = json['id'] as int,
+      kind = json['kind'] as String,
+      title = json['title'] as String,
+      year = json['year'] as int?,
+      overview = json['overview'] as String?,
+      genres = [...(json['genres'] as List? ?? []).cast<String>()],
+      rating = (json['rating'] as num?)?.toDouble(),
+      duration = _number(json['duration']),
+      poster = json['poster'] as String?,
+      backdrop = json['backdrop'] as String?,
+      logo = json['logo'] as String?,
+      position = _number(json['position']),
+      watched = json['watched'] == true,
+      inList = json['inList'] == true,
+      isNew = json['isNew'] == true,
+      reaction = json['reaction'] as int? ?? 0,
+      showId = json['showId'] as int?,
+      showTitle = json['showTitle'] as String?,
+      season = json['season'] as int?,
+      episode = json['episode'] as int?;
+
+  final int id;
+  final String kind;
+  final String title;
+  final int? year;
+  final String? overview;
+  final List<String> genres;
+  final double? rating;
+  final double duration;
+  final String? poster;
+  final String? backdrop;
+  final String? logo;
+  final double position;
+  final bool watched;
+  final bool inList;
+  final bool isNew;
+  final int reaction;
+  final int? showId;
+  final String? showTitle;
+  final int? season;
+  final int? episode;
+
+  bool get isEpisode => kind == 'episode';
+  bool get isShow => kind == 'show';
+  String get code => 'S$season E$episode';
+  double get progress => duration > 0 ? (position / duration).clamp(0, 1) : 0;
+
+  static List<Item> list(Object? json) => [
+    for (final item in json as List? ?? []) Item(item as Json),
+  ];
+}
+
+class HomeRow {
+  HomeRow(Json json)
+    : key = json['key'] as String? ?? '',
+      title = json['title'] as String,
+      values = {...?(json['values'] as Map?)?.cast<String, String>()},
+      items = Item.list(json['items']);
+  final String key;
+  final String title;
+  final Map<String, String> values;
+  final List<Item> items;
+}
+
+class Subtitle {
+  Subtitle(Json json)
+    : id = json['id'] as int,
+      name = json['name'] as String? ?? json['label'] as String? ?? '',
+      code = json['code'] as String? ?? '';
+  final int id;
+  final String name;
+  final String code;
+}
+
+class AudioTrack {
+  AudioTrack(Json json)
+    : index = json['index'] as int,
+      label = (json['title'] ?? json['language'] ?? '') as String,
+      codec = json['codec'] as String? ?? '',
+      channels = json['channels'] as int? ?? 2;
+  final int index;
+  final String label;
+  final String codec;
+  final int channels;
+}
+
+class Marker {
+  Marker(Json json)
+    : isIntro = json['kind'] == 'intro',
+      start = _number(json['start']),
+      end = _number(json['end']);
+  final bool isIntro;
+  final double start;
+  final double end;
+}
+
+class Playback {
+  Playback(Json json)
+    : direct = json['mode'] == 'direct',
+      url = json['url'] as String,
+      sessionId = json['sessionId'] as String?,
+      start = _number(json['start']),
+      position = _number(json['position']),
+      duration = _number(json['duration']),
+      item = Item(json['item'] as Json),
+      audioIndex = json['audioIndex'] as int? ?? 0,
+      audio = [
+        for (final t in json['audio'] as List? ?? []) AudioTrack(t as Json),
+      ],
+      subtitles = [
+        for (final t in json['subtitles'] as List? ?? []) Subtitle(t as Json),
+      ],
+      preferredSubtitle = json['preferredSubtitle'] as int?,
+      fetchSubtitles = json['fetchSubtitles'] == true,
+      autoplayNext = json['autoplayNext'] != false,
+      markers = [
+        for (final m in json['markers'] as List? ?? []) Marker(m as Json),
+      ],
+      next = json['next'] == null ? null : Item(json['next'] as Json);
+
+  final bool direct;
+  final String url;
+  final String? sessionId;
+  final double start;
+  final double position;
+  final double duration;
+  final Item item;
+  final int audioIndex;
+  final List<AudioTrack> audio;
+  final List<Subtitle> subtitles;
+  final int? preferredSubtitle;
+  final bool fetchSubtitles;
+  final bool autoplayNext;
+  final List<Marker> markers;
+  final Item? next;
+}

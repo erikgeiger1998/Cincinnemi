@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
+import { VERSION } from '../server/version.ts';
+
+const root = join(import.meta.dirname, '..');
+const context: { globalThis?: unknown; cincinnemiAddress?: { parse(input: string): string[] } } = {};
+runInNewContext(readFileSync(join(root, 'apps/webos/address.js'), 'utf8'), context);
+// Arrays from another context are compared by value.
+const parse = (input: string) => [...context.cincinnemiAddress!.parse(input)];
+
+test('the TV app accepts local addresses and https web addresses', () => {
+  assert.deepEqual(parse('192.168.1.50'), ['http://192.168.1.50:8484', 'http://192.168.1.50', 'https://192.168.1.50']);
+  assert.deepEqual(parse('http://192.168.1.50:80'), ['http://192.168.1.50']);
+  assert.deepEqual(parse('nas.local:9000'), ['http://nas.local:9000', 'https://nas.local:9000']);
+  assert.deepEqual(parse('cinema.example.com'), ['https://cinema.example.com']);
+  assert.deepEqual(parse('https://cinema.example.com/x?y=1'), ['https://cinema.example.com']);
+  assert.deepEqual(parse('[fd00::5]:8484'), ['http://[fd00::5]:8484', 'https://[fd00::5]:8484']);
+});
+
+test('the TV app refuses unsafe and broken addresses', () => {
+  for (const input of [
+    '', 'http://cinema.example.com', 'http://8.8.8.8', 'ftp://nas.local', 'user:pw@nas.local', 'two words',
+    '3232235826', '0x7f.1', '192.168.1.50:99999', 'javascript://alert(1)',
+  ]) {
+    // The error comes from another JavaScript context, so it is recognised by its wording.
+    assert.throws(() => parse(input), { message: /address/i }, `accepted "${input}"`);
+  }
+});
+
+test('the TV app form accepts an address typed without http', () => {
+  // A "url" field would otherwise block the form before the script sees it.
+  assert.match(readFileSync(join(root, 'apps/webos/index.html'), 'utf8'), /<form id="connect" novalidate/);
+});
+
+test('app versions match the server', () => {
+  assert.equal(JSON.parse(readFileSync(join(root, 'apps/webos/appinfo.json'), 'utf8')).version, VERSION);
+  assert.match(readFileSync(join(root, 'apps/mobile/pubspec.yaml'), 'utf8'), new RegExp(`^version: ${VERSION}\\+`, 'm'));
+});
