@@ -36,5 +36,11 @@ export const LANGUAGES = ['hu', 'en', 'ro', 'de', 'fr', 'es', 'it', 'pt', 'pl', 
 export const timeLeft = (card: Card) =>
   card.duration && card.position ? t('{time} left', { time: length(card.duration - card.position) }) : '';
 
+export function size(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const step = Math.min(units.length - 1, Math.floor(Math.log10(Math.max(1, bytes)) / 3));
+  return `${(bytes / 1000 ** step).toLocaleString(language(), { maximumFractionDigits: step > 2 ? 1 : 0 })} ${units[step]}`;
+}
+
 export const progressOf = (card: Card) =>
   card.duration && card.position ? Math.min(1, card.position / card.duration) : 0;

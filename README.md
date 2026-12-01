@@ -4,7 +4,7 @@ A self-hosted media server for your own movies and TV shows. It runs on your har
 reads your video folders and gives everyone in your home a modern streaming interface in
 the browser, on desktop and phone.
 
-Current version: 0.2. The project is young, so please report problems you find.
+Current version: 0.3. The project is young, so please report problems you find.
 
 ## Contents
 
@@ -24,6 +24,8 @@ Current version: 0.2. The project is young, so please report problems you find.
 ## Features
 
 **Browsing**
+- Official wide artwork and title logos on the home page and title pages
+- Trailers, when TMDB lists one
 - Featured titles, continue watching, new additions, popular titles and highly rated ones
 - A row for every category in your library, on the home page and the movie and show pages
 - My list, ratings, "Because you watched" suggestions and similar titles
@@ -35,6 +37,8 @@ Current version: 0.2. The project is young, so please report problems you find.
 - Next episode autoplay, and skip buttons for intros and credits marked in chapters
 - Audio track and subtitle choice, playback speed, picture in picture
 - Several people can watch at the same time, including the same title
+- Converts video on Intel or AMD graphics cards, with the processor as a fallback
+- Downloads for offline watching: the original file or a smaller MP4 for phones
 
 **People**
 - Profiles with their own picture, history, list and playback choices
@@ -56,7 +60,9 @@ The running server uses no third-party packages.
 - A Linux server, virtual machine or container. The install script targets **Debian 13**.
 - 2 processor cores and 2 GB of memory for direct playback. Converting video needs much
   more processor power; 4 cores or more are recommended.
-- A few gigabytes of free disk space per simultaneous converted stream.
+- A few gigabytes of free disk space per simultaneous converted stream, and room for
+  prepared downloads.
+- Optional: an Intel or AMD graphics card for faster conversion.
 - A modern browser: Chrome, Edge, Firefox or Safari.
 
 The script installs FFmpeg and Node.js 24 for you.
@@ -159,6 +165,37 @@ tv/
 
 ## Using Cincinnemi
 
+### Artwork and trailers
+
+With a TMDB key, each title gets the wide picture and title logo published for it, in the
+profile's language where one exists. Until then, a frame from the video is shown.
+
+The **Trailer** button appears when TMDB lists a YouTube trailer. Nothing is loaded from
+YouTube until someone presses it; pressing it connects that browser to YouTube, which
+learns the address of your server's site.
+
+### Downloads
+
+**Download** on a movie or episode offers two choices:
+
+- **Smaller copy:** the server prepares an MP4 of up to 720p, one at a time, and keeps it
+  for two days. It plays on phones and tablets.
+- **Original file:** exactly as stored. Some devices need a player such as VLC.
+
+Subtitles can be saved separately. Saved files play in the device's own player, and watch
+progress is not updated. An administrator can turn downloads off under
+**Settings → Server**.
+
+### Graphics card acceleration
+
+At startup the server tries a short test conversion on `/dev/dri/renderD128`. If it
+works, video is converted on the card; if a particular film fails there, the processor
+takes over. The status is shown under **Settings → Server**. HDR tone mapping works on
+cards that support it, mainly Intel. Proxmox users: see the
+[graphics section of the guide](docs/proxmox.md#graphics-card-acceleration-optional).
+
+NVIDIA cards are not supported yet.
+
 ### Libraries and details
 
 Scans run at startup, at a set interval and when you press **Scan**. With a TMDB key,
@@ -234,6 +271,9 @@ in the app under **Settings** take priority over this file.
 | `CINCINNEMI_MAX_STREAMS` | `10` | All converted streams at once |
 | `CINCINNEMI_SCAN_INTERVAL_MINUTES` | `60` | `0` turns automatic scans off |
 | `CINCINNEMI_OPENSUBTITLES_KEY` | none | Overrides the application key |
+| `CINCINNEMI_HWACCEL` | `auto` | `off` converts on the processor only |
+| `CINCINNEMI_VAAPI_DEVICE` | `/dev/dri/renderD128` | Graphics device |
+| `CINCINNEMI_ALLOW_DOWNLOADS` | `1` | `0` turns downloads off |
 
 ## Updating and backups
 
@@ -264,7 +304,8 @@ journalctl -u cincinnemi -f
 | No videos appear | The service user must be able to read them: `runuser -u cincinnemi -- ls /your/folder`. Look at the scan problems under **Settings → Libraries**. |
 | No covers or categories | Add a TMDB key under **Settings → Server**, then scan. |
 | A film is matched wrongly | Open its page and paste the correct IMDb ID. |
-| Playback stutters | The player says "Converting video" when the processor is doing the heavy work. Try another browser, especially for HEVC and 4K files. |
+| Playback stutters | "Converting video" in the player means the processor is doing the heavy work. Set up graphics card acceleration, or try a browser that supports HEVC. |
+| No wide artwork or trailer | Add a TMDB key and press **Refresh info** under **Settings → Libraries**. |
 | Subtitle letters look wrong | Change the encoding under **Settings → Server**. |
 | The server does not start | Read the log. A common cause is that the port is already in use. |
 
@@ -289,10 +330,11 @@ audit.
 
 ## Limitations
 
-- No hardware accelerated conversion yet: conversion runs on the processor
-- No HDR to SDR tone mapping, so converted HDR video looks washed out
+- No NVIDIA acceleration yet
+- Without a card that supports tone mapping, converted HDR video looks washed out
+- Offline watching saves files to the device; there is no offline mode inside the app
 - Picture-based subtitles (PGS, VobSub) are not shown
-- No TV, Android or iOS apps, music, live TV, downloads or parental controls
+- No TV, Android or iOS apps, music, live TV or parental controls
 - No Docker image
 
 ## Development

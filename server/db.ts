@@ -139,6 +139,18 @@ export const MIGRATIONS = [
     PRIMARY KEY (user_id, item_id, language)
   );
   `,
+  `
+  ALTER TABLE items ADD COLUMN logo TEXT;
+  ALTER TABLE items ADD COLUMN trailer TEXT;
+  ALTER TABLE items ADD COLUMN hdr INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE translations ADD COLUMN logo TEXT;
+  ALTER TABLE translations ADD COLUMN trailer TEXT;
+  -- Fetch artwork and trailers for titles that were looked up before they existed.
+  UPDATE items SET tmdb_checked = 0 WHERE kind IN ('movie', 'show');
+  DELETE FROM translations;
+  -- Read every video again, to learn which ones are HDR.
+  UPDATE items SET signature = NULL;
+  `,
 ];
 
 export function openDatabase(dataDir: string): Db {

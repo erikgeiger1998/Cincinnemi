@@ -1,6 +1,8 @@
 import { endUserSessions, hashPassword, validateCredentials, validatePassword } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
+import type { Downloads } from './downloads.ts';
+import type { Hardware } from './hardware.ts';
 import { HttpError, readJson, sendJson } from './http.ts';
 import { addLibrary, browseFolders, describeLibraries, listLibraries, removeLibrary } from './libraries.ts';
 import type { Library } from './library.ts';
@@ -16,6 +18,10 @@ interface Services {
   library: Library;
   scanner: Scanner;
   transcoder: Transcoder;
+  downloads: Downloads;
+  hardware: () => Hardware;
+  /** Tests the graphics card again after a settings change. */
+  redetect: () => Promise<void>;
   /** Applies a changed scan interval. */
   reschedule: () => void;
 }
@@ -23,7 +29,7 @@ interface Services {
 /** Managing people, library folders, scans and server settings. */
 export function adminRoutes(router: Router, db: Db, config: Config, services: Services) {
   const { adminOnly } = router;
-  const { library, scanner, transcoder, reschedule } = services;
+  const { library, scanner, transcoder, downloads, hardware, redetect, reschedule } = services;
 
   // ---- People ----
 
@@ -101,6 +107,7 @@ export function adminRoutes(router: Router, db: Db, config: Config, services: Se
     const user = existing(params[0]);
     if (user.id === me.id) throw new HttpError(400, 'You cannot delete your own account.');
     await transcoder.stopUser(user.id);
+    await downloads.cancelUser(user.id);
     db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
     sendJson(res, 200, { ok: true });
   });
@@ -145,7 +152,9 @@ export function adminRoutes(router: Router, db: Db, config: Config, services: Se
 
   // ---- Settings ----
 
-  adminOnly('GET', /^\/api\/settings$/, ({ res }) => sendJson(res, 200, publicSettings(config)));
+  const settings = () => ({ ...publicSettings(config), hardware: hardware() });
+
+  adminOnly('GET', /^\/api\/settings$/, ({ res }) => sendJson(res, 200, settings()));
 
   adminOnly('PATCH', /^\/api\/settings$/, async ({ req, res }) => {
     const body = await readJson(req);
@@ -153,9 +162,10 @@ export function adminRoutes(router: Router, db: Db, config: Config, services: Se
     const language = config.tmdbLanguage;
     updateSettings(db, config, body);
     reschedule();
+    if (body.hwaccel !== undefined) await redetect();
     // A new key looks up what is missing; a new language replaces the descriptions.
     if (config.tmdbKey && config.tmdbLanguage !== language) void scanner.refresh();
     else if (config.tmdbKey && (!hadKey || body.tmdbKey !== undefined)) void scanner.scan();
-    sendJson(res, 200, publicSettings(config));
+    sendJson(res, 200, settings());
   });
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test, after, before } from 'node:test';
@@ -30,6 +30,11 @@ const fake = (async (input: URL | string) => {
       id: 1, title: language === 'ro-RO' ? 'Obsesia' : hungarian ? 'Szemtől szemben' : 'Heat', release_date: '1995-12-15', imdb_id: 'tt0113277',
       overview: hungarian ? '' : 'A heist.', vote_average: 7.9, genres: [{ name: 'Crime' }],
       poster_path: '/p1.jpg', backdrop_path: '/b1.jpg',
+      images: {
+        backdrops: [{ file_path: '/textless.jpg', iso_639_1: null, width: 3840 }],
+        logos: [{ file_path: `/logo-${hungarian ? 'hu' : 'any'}.png`, iso_639_1: hungarian ? 'hu' : language === 'ro-RO' ? 'ro' : 'en' }],
+      },
+      videos: { results: [{ key: `trailer-${language}`, site: 'YouTube', type: 'Trailer', iso_639_1: language?.slice(0, 2) }] },
       credits: { cast: [{ name: 'Al Actor' }], crew: [{ name: 'Michael Maker', job: 'Director' }, { name: 'Someone', job: 'Editor' }] },
     });
   }
@@ -85,6 +90,9 @@ describe('automatic details', () => {
     assert.equal(heat.imdb_id, 'tt0113277');
     assert.match(heat.poster, /poster-\d+-1\.jpg$/);
     assert.match(heat.backdrop, /backdrop-\d+-1\.jpg$/);
+    assert.equal(readFileSync(heat.backdrop, 'utf8'), 'image /t/p/original/textless.jpg');
+    assert.match(heat.logo, /logo-\d+-1\.png$/);
+    assert.equal(heat.trailer, 'trailer-hu-HU');
     assert.deepEqual(JSON.parse(heat.people), { cast: ['Al Actor'], directors: ['Michael Maker'] });
     const episode = film('S01E01');
     assert.deepEqual([episode.title, episode.overview], ['The Real Title', 'It begins.']);
@@ -112,6 +120,9 @@ describe('automatic details', () => {
     assert.equal(library.search(2, 'szemben')[0]!.id, id, 'the filed title still matches');
     assert.deepEqual(library.search(3, 'obses'), []);
     assert.equal(library.item(2, id)!.overview, 'A heist.', 'a missing translation falls back');
+    assert.equal(library.item(2, id)!.trailer, 'trailer-ro-RO');
+    assert.match(library.item(2, id)!.logo!, /logo-\d+-1-ro\.png$/);
+    assert.equal(library.item(1, id)!.trailer, 'trailer-hu-HU');
     requests.length = 0;
     await scanner.scan();
     assert.deepEqual(requests, [], 'translations are fetched once');

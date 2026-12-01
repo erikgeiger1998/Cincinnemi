@@ -394,13 +394,13 @@ export class Scanner {
       .prepare(
         `INSERT INTO items (kind, key, root, path, parent_id, season, episode, title, year, overview,
            genres, rating, poster, backdrop, duration, container, video_codec, pixel_format, width,
-           height, audio, subtitles, signature, added_at, imdb_id, nfo_fields, chapters)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           height, audio, subtitles, signature, added_at, imdb_id, nfo_fields, chapters, hdr)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET
            duration = excluded.duration, container = excluded.container,
            video_codec = excluded.video_codec, pixel_format = excluded.pixel_format,
            width = excluded.width, height = excluded.height, audio = excluded.audio,
-           subtitles = excluded.subtitles, signature = excluded.signature, chapters = excluded.chapters`,
+           subtitles = excluded.subtitles, signature = excluded.signature, chapters = excluded.chapters, hdr = excluded.hdr`,
       )
       .run(
         item.kind, key, item.root, job.path, item.parentId, item.season, item.episode,
@@ -409,6 +409,7 @@ export class Scanner {
         item.poster, item.backdrop, media.duration, media.container, media.videoCodec,
         media.pixelFormat, media.width, media.height, JSON.stringify(media.audio),
         JSON.stringify(tracks), signature, addedAt, item.imdbId, suppliedBy(item.nfo), JSON.stringify(media.markers),
+        media.hdr ? 1 : 0,
       );
     if (existing) this.#applyLocal(key, item.nfo, item, item.imdbId, item.poster, item.backdrop);
 

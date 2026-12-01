@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { join, resolve, sep } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { accountRoutes } from './accounts.ts';
 import { adminRoutes } from './admin.ts';
 import { RateLimiter } from './auth.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
+import { attachment, Downloads } from './downloads.ts';
+import { detectHardware } from './hardware.ts';
 import { contentType, HttpError, readJson, sendFile, sendJson } from './http.ts';
 import { languageKey } from './languages.ts';
 import { seedLibraries } from './libraries.ts';
@@ -33,8 +35,11 @@ export async function createApp(
   const library = new Library(db);
   const scanner = new Scanner(db, config, options.fetch);
   const subtitles = new SubtitleService(db, config, options.fetch);
-  const transcoder = new Transcoder(config, options.window);
+  let hardware = await detectHardware(config);
+  const transcoder = new Transcoder(config, options.window, () => hardware);
   await transcoder.prepare();
+  const downloads = new Downloads(config, () => hardware);
+  await downloads.prepare();
   await mkdir(join(config.dataDir, 'subtitles'), { recursive: true });
   await subtitles.prepare();
 
@@ -53,7 +58,13 @@ export async function createApp(
   const { setupCode } = await accountRoutes(router, db, config, () => {
     if (config.tmdbKey) void scanner.scan();
   });
-  adminRoutes(router, db, config, { library, scanner, transcoder, reschedule });
+  adminRoutes(router, db, config, {
+    library, scanner, transcoder, downloads, reschedule,
+    hardware: () => hardware,
+    redetect: async () => {
+      hardware = await detectHardware(config);
+    },
+  });
 
   const findItem = (user: User, id: string | undefined): ItemRow => {
     const item = library.item(user.id, Number(id));
@@ -75,7 +86,15 @@ export async function createApp(
     pixelFormat: item.pixel_format,
     height: item.height,
     audio: audioTracks(item),
+    hdr: item.hdr === 1,
   });
+
+  /** The audio track a viewer should hear unless they choose another. */
+  const preferredAudio = (user: User, media: Playable) => {
+    const wanted = user.preferences.audioLanguage;
+    const found = wanted ? media.audio.find((track) => languageKey(track.language) === wanted) : undefined;
+    return found?.index ?? Math.max(0, media.audio.findIndex((track) => track.isDefault));
+  };
 
   open('GET', /^\/api\/health$/, ({ res }) => sendJson(res, 200, { ok: true }));
 
@@ -168,10 +187,13 @@ export async function createApp(
     sendJson(res, 200, { ok: true });
   });
 
-  signedIn('GET', /^\/api\/images\/(\d+)\/(poster|backdrop)$/, async ({ req, res, params }, user) => {
+  signedIn('GET', /^\/api\/images\/(\d+)\/(poster|backdrop|logo)$/, async ({ req, res, params }, user) => {
     const item = findItem(user, params[0]);
-    const path =
-      params[1] === 'poster' ? (item.poster ?? item.show_poster) : (item.backdrop ?? item.show_backdrop);
+    const path = {
+      poster: item.poster ?? item.show_poster,
+      backdrop: item.backdrop ?? item.show_backdrop,
+      logo: item.logo,
+    }[params[1] as 'poster' | 'backdrop' | 'logo'];
     if (!path || !contentType(path).startsWith('image/')) throw new HttpError(404, 'No artwork.');
     await sendFile(req, res, path, { 'Cache-Control': 'private, max-age=604800' });
   });
@@ -231,13 +253,11 @@ export async function createApp(
     const position = Number.isFinite(requested)
       ? Math.max(0, Math.min(requested, Math.max(0, media.duration - 5)))
       : 0;
-    const { audioLanguage, autoplayNext } = user.preferences;
-    const preferred = audioLanguage
-      ? media.audio.find((track) => languageKey(track.language) === audioLanguage)
-      : undefined;
-    const fallback = preferred?.index ?? Math.max(0, media.audio.findIndex((track) => track.isDefault));
+    const { autoplayNext } = user.preferences;
     const audioIndex =
-      Number.isInteger(body.audio) && media.audio[body.audio as number] ? (body.audio as number) : fallback;
+      Number.isInteger(body.audio) && media.audio[body.audio as number]
+        ? (body.audio as number)
+        : preferredAudio(user, media);
     const caps = (typeof body.caps === 'object' && body.caps ? body.caps : {}) as Record<string, unknown>;
     let plan = planPlayback(media, audioIndex, { hevc: caps.hevc === true, av1: caps.av1 === true });
     // The player asks for a full conversion after the browser rejects the first attempt.
@@ -246,10 +266,12 @@ export async function createApp(
     const replaces = typeof body.replaces === 'string' ? body.replaces : undefined;
     const stream =
       plan.mode === 'direct'
-        ? { url: `/api/stream/${item.id}`, sessionId: null, start: 0 }
+        ? { url: `/api/stream/${item.id}`, sessionId: null, start: 0, accelerated: false }
         : await transcoder
             .start(user.id, media, position, audioIndex, plan.copyVideo, replaces)
-            .then(({ sessionId, start }) => ({ url: `/api/hls/${sessionId}/index.m3u8`, sessionId, start }));
+            .then(({ sessionId, start, accelerated }) => ({
+              url: `/api/hls/${sessionId}/index.m3u8`, sessionId, start, accelerated,
+            }));
     if (plan.mode === 'direct' && replaces && transcoder.touch(replaces, user.id)) {
       await transcoder.stop(replaces);
     }
@@ -345,8 +367,80 @@ export async function createApp(
         return stdout;
       });
     }
-    res.writeHead(200, { 'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'private, no-cache' });
+    const headers: Record<string, string> = {
+      'Content-Type': 'text/vtt; charset=utf-8',
+      'Cache-Control': 'private, no-cache',
+    };
+    if (url.searchParams.has('download')) {
+      allowed();
+      headers['Content-Disposition'] = attachment(`${downloadName(item)}.${track.language ?? 'subtitles'}.vtt`);
+    }
+    res.writeHead(200, headers);
     res.end(toWebVtt(text, offset));
+  });
+
+  // ---- Downloads for watching without a connection ----
+
+  const allowed = () => {
+    if (!config.allowDownloads) throw new HttpError(403, 'Downloads are turned off on this server.');
+  };
+
+  const downloadName = (item: ItemRow) => {
+    const two = (n: number | null) => String(n ?? 0).padStart(2, '0');
+    if (item.kind === 'episode') {
+      return `${item.show_title} S${two(item.season)}E${two(item.episode)} ${item.title}`;
+    }
+    return item.year ? `${item.title} (${item.year})` : item.title;
+  };
+
+  signedIn('GET', /^\/api\/items\/(\d+)\/download$/, async ({ res, params }, user) => {
+    const item = findVideo(user, params[0]);
+    sendJson(res, 200, {
+      allowed: config.allowDownloads,
+      name: downloadName(item),
+      size: (await stat(item.path).catch(() => null))?.size ?? null,
+      container: extname(item.path).slice(1).toUpperCase(),
+      copy: downloads.status(user.id, item.id),
+      subtitles: subtitleChoices(user, item).subtitles,
+    });
+  });
+
+  signedIn('GET', /^\/api\/items\/(\d+)\/download\/original$/, async ({ req, res, params }, user) => {
+    allowed();
+    const item = findVideo(user, params[0]);
+    await sendFile(req, res, item.path, {
+      'Content-Disposition': attachment(`${downloadName(item)}${extname(item.path)}`),
+      'Cache-Control': 'private, no-cache',
+    });
+  });
+
+  signedIn('POST', /^\/api\/items\/(\d+)\/download\/copy$/, async ({ req, res, params }, user) => {
+    allowed();
+    await readJson(req);
+    const item = findVideo(user, params[0]);
+    const media = playable(item);
+    if (!(await stat(media.path).catch(() => null))) {
+      throw new HttpError(404, 'The video file is missing. Check that your media storage is mounted.');
+    }
+    await downloads.request(user.id, {
+      id: item.id, path: media.path, duration: media.duration, hdr: media.hdr === true,
+      audioIndex: preferredAudio(user, media),
+    });
+    sendJson(res, 202, { ok: true });
+  });
+
+  signedIn('DELETE', /^\/api\/items\/(\d+)\/download\/copy$/, async ({ res, params }, user) => {
+    await downloads.cancel(user.id, findVideo(user, params[0]).id);
+    sendJson(res, 200, { ok: true });
+  });
+
+  signedIn('GET', /^\/api\/items\/(\d+)\/download\/copy\/file$/, async ({ req, res, params }, user) => {
+    allowed();
+    const item = findVideo(user, params[0]);
+    await sendFile(req, res, downloads.path(user.id, item.id), {
+      'Content-Disposition': attachment(`${downloadName(item)}.mp4`),
+      'Cache-Control': 'private, no-cache',
+    });
   });
 
   // ---- Request handling ----
@@ -393,7 +487,9 @@ export async function createApp(
     res.setHeader(
       'Content-Security-Policy',
       "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; " +
-        "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; " +
+        // Trailers are the only thing loaded from elsewhere, and only when someone opens one.
+        'frame-src https://www.youtube-nocookie.com',
     );
     if (isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
 
@@ -444,6 +540,7 @@ export async function createApp(
     async close() {
       clearInterval(scanTimer);
       await transcoder.close();
+      await downloads.close();
       server.closeAllConnections();
       await new Promise<void>((done) => server.close(() => done()));
     },

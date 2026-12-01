@@ -11,6 +11,9 @@ node_dir=/opt/cincinnemi-node
 echo "==> Installing system packages"
 apt-get update
 apt-get install -y --no-install-recommends ffmpeg curl ca-certificates xz-utils
+# Drivers for converting video on Intel and AMD graphics. The server works without them.
+apt-get install -y --no-install-recommends va-driver-all vainfo ||
+  echo "Graphics drivers could not be installed; video will be converted on the processor."
 
 case "$(dpkg --print-architecture)" in
   amd64) arch=x64 ;;
@@ -70,6 +73,11 @@ rm -rf "$build"
 chmod -R u=rwX,go=rX "$app_dir"
 
 id cincinnemi >/dev/null 2>&1 || useradd --system --home-dir /var/lib/cincinnemi --shell /usr/sbin/nologin cincinnemi
+
+# Access to the graphics card, where there is one.
+for group in render video; do
+  if getent group "$group" >/dev/null; then usermod -aG "$group" cincinnemi; fi
+done
 
 if [ ! -f /etc/cincinnemi.env ]; then
   install -m 640 -g cincinnemi "$source_dir/deploy/cincinnemi.env.example" /etc/cincinnemi.env

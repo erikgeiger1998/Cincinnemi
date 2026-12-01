@@ -13,6 +13,8 @@ const FIELDS = {
   maxTranscodes: (v: unknown) => isWhole(v, 1, 32),
   maxStreams: (v: unknown) => isWhole(v, 1, 100),
   scanIntervalMinutes: (v: unknown) => isWhole(v, 0, 10_080),
+  hwaccel: (v: unknown) => v === 'auto' || v === 'off',
+  allowDownloads: (v: unknown) => typeof v === 'boolean',
 } satisfies Partial<Record<keyof Config, (value: unknown) => boolean>>;
 
 type Field = keyof typeof FIELDS;
@@ -24,6 +26,8 @@ const MESSAGES: Record<Field, string> = {
   maxTranscodes: 'Video conversions must be a number from 1 to 32.',
   maxStreams: 'Streams must be a number from 1 to 100.',
   scanIntervalMinutes: 'The scan interval must be from 0 to 10080 minutes.',
+  hwaccel: 'Choose automatic or off for the graphics card.',
+  allowDownloads: 'Say whether downloads are allowed.',
 };
 
 const isWhole = (v: unknown, min: number, max: number) =>
@@ -67,4 +71,6 @@ export const publicSettings = (config: Config) => ({
   maxTranscodes: config.maxTranscodes,
   maxStreams: config.maxStreams,
   scanIntervalMinutes: config.scanIntervalMinutes,
+  hwaccel: config.hwaccel,
+  allowDownloads: config.allowDownloads,
 });

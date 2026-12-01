@@ -65,6 +65,7 @@ export async function accountRoutes(
       user,
       profiles: deviceProfiles(db, device).map(toProfile),
       tmdb: Boolean(config.tmdbKey),
+      downloads: config.allowDownloads,
     });
   });
 

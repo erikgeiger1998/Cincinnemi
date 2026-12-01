@@ -583,6 +583,8 @@ function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => 
               maxTranscodes: Number(values.maxTranscodes),
               maxStreams: Number(values.maxStreams),
               scanIntervalMinutes: Number(values.scanIntervalMinutes),
+              hwaccel: values.hwaccel,
+              allowDownloads: values.allowDownloads === 'on',
             },
           });
           onChange();
@@ -614,6 +616,20 @@ function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => 
               </option>
             ))}
           </select>
+        </label>
+        <label>
+          {t('Graphics card acceleration')}
+          <select name="hwaccel" defaultValue={data.hwaccel}>
+            <option value="auto">{t('Automatic')}</option>
+            <option value="off">{t('Off')}</option>
+          </select>
+          <small className={data.hardware.available ? 'success' : ''}>
+            {data.hardware.available ? t('In use.') : t('Not in use.')} {data.hardware.message}
+          </small>
+        </label>
+        <label className="check">
+          <input type="checkbox" name="allowDownloads" defaultChecked={data.allowDownloads} />{' '}
+          {t('Let people download videos for offline watching')}
         </label>
         {number('maxTranscodes', 'Videos converted at once', 'Heavy on the processor.', 1, 32)}
         {number('maxStreams', 'Converted streams at once', 'Includes light sound-only conversion. Direct playback is unlimited.', 1, 100)}

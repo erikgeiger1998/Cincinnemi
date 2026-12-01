@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+Added
+- Official wide artwork and title logos from TMDB
+- Trailers
+- Video conversion on Intel and AMD graphics cards, with a processor fallback
+- Downloads: the original file, or a smaller MP4 prepared by the server
+
+Upgrading keeps accounts, libraries, lists and watch history. Titles are looked up again
+on the first scan to fetch the new artwork.
+
 ## 0.2.0
 
 Added

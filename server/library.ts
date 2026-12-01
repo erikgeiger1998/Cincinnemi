@@ -34,6 +34,9 @@ export interface ItemRow {
   reaction: number | null;
   people: string | null;
   chapters: string | null;
+  logo: string | null;
+  trailer: string | null;
+  hdr: number;
 }
 
 /**
@@ -49,6 +52,8 @@ const SELECT = `
     COALESCE(text.title, items.title) AS title,
     COALESCE(text.overview, items.overview) AS overview,
     COALESCE(text.genres, items.genres) AS genres,
+    COALESCE(text.logo, items.logo) AS logo,
+    COALESCE(text.trailer, items.trailer) AS trailer,
     COALESCE(show_text.title, show.title) AS show_title,
     show.poster AS show_poster, show.backdrop AS show_backdrop,
     my_list.added_at AS listed_at, reactions.value AS reaction
@@ -89,6 +94,9 @@ export function toCard(row: ItemRow) {
     rating: row.rating,
     duration: row.duration,
     height: row.height,
+    logo: row.logo ? `/api/images/${row.id}/logo?v=${version(row.logo)}` : null,
+    /** A YouTube video id. */
+    trailer: row.trailer,
     poster: poster ? `/api/images/${row.id}/poster?v=${version(poster)}` : null,
     backdrop: backdrop ? `/api/images/${row.id}/backdrop?v=${version(backdrop)}` : null,
     position: row.position ?? 0,

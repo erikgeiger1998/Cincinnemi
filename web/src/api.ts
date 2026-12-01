@@ -48,6 +48,18 @@ export interface ServerSettings {
   maxTranscodes: number;
   maxStreams: number;
   scanIntervalMinutes: number;
+  hwaccel: 'auto' | 'off';
+  allowDownloads: boolean;
+  hardware: { available: boolean; message: string };
+}
+
+export interface DownloadInfo {
+  allowed: boolean;
+  name: string;
+  size: number | null;
+  container: string;
+  copy: { status: 'waiting' | 'preparing' | 'ready' | 'failed'; progress: number; size: number } | null;
+  subtitles: SubtitleChoice[];
 }
 
 export interface Card {
@@ -62,6 +74,8 @@ export interface Card {
   height: number | null;
   poster: string | null;
   backdrop: string | null;
+  logo: string | null;
+  trailer: string | null;
   position: number;
   watched: boolean;
   inList: boolean;
@@ -117,6 +131,8 @@ export interface Home {
 export interface Playback {
   mode: 'direct' | 'hls';
   converting: 'none' | 'audio' | 'video';
+  /** The graphics card is doing the conversion. */
+  accelerated: boolean;
   url: string;
   sessionId: string | null;
   start: number;

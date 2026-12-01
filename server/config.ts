@@ -19,6 +19,10 @@ export interface Config {
   maxTranscodes: number;
   /** All streams that need FFmpeg, including cheap sound-only conversion. */
   maxStreams: number;
+  /** Whether to convert video on the graphics card when it works. */
+  hwaccel: 'auto' | 'off';
+  vaapiDevice: string;
+  allowDownloads: boolean;
   /** Folders under which an administrator may choose libraries. */
   mediaRoots: string[];
   scanIntervalMinutes: number;
@@ -66,6 +70,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     opensubtitlesKey: env.CINCINNEMI_OPENSUBTITLES_KEY || '',
     maxTranscodes: integer(env.CINCINNEMI_MAX_TRANSCODES, 2, 1, 32),
     maxStreams: integer(env.CINCINNEMI_MAX_STREAMS, 10, 1, 100),
+    hwaccel: env.CINCINNEMI_HWACCEL === 'off' ? 'off' : 'auto',
+    vaapiDevice: env.CINCINNEMI_VAAPI_DEVICE || '/dev/dri/renderD128',
+    allowDownloads: env.CINCINNEMI_ALLOW_DOWNLOADS !== '0',
     mediaRoots: dirs(env.CINCINNEMI_MEDIA_ROOTS || ['/mnt', '/media', '/srv'].join(delimiter)),
     scanIntervalMinutes: integer(env.CINCINNEMI_SCAN_INTERVAL_MINUTES, 60, 0, 10_080),
     ffmpeg: env.CINCINNEMI_FFMPEG || 'ffmpeg',

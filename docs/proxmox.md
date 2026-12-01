@@ -101,6 +101,43 @@ Then finish the setup in the app:
 2. **Settings → Server**: add your TMDB key for covers and descriptions.
 3. **Settings → People**: create a profile for everyone who will watch.
 
+## Graphics card acceleration (optional)
+
+This shares an Intel or AMD graphics card with the container, so that it converts video
+instead of the processor. Another container can keep using the same card.
+
+On the Proxmox host, check which devices exist:
+
+```bash
+ls -l /dev/dri
+```
+
+Find the numbers of the `render` and `video` groups **inside the container**:
+
+```bash
+pct exec 200 -- getent group render video
+```
+
+Share the devices, putting those numbers after `gid=`. Use the device names you saw above.
+
+```bash
+pct set 200 -dev0 /dev/dri/renderD128,gid=<render-number> -dev1 /dev/dri/card1,gid=<video-number>
+```
+
+```bash
+pct reboot 200
+```
+
+Open **Settings → Server**. It should say the graphics card is in use. If it does not,
+run this inside the container and look for an `H264` line with `VAEntrypointEncSlice`:
+
+```bash
+runuser -u cincinnemi -- vainfo --display drm --device /dev/dri/renderD128
+```
+
+On some Intel processors encoding needs Debian's `intel-media-va-driver-non-free`
+package, from the `non-free` software source.
+
 ## 5. Publish it on your domain
 
 Put it behind a reverse proxy with HTTPS. Do not forward port 8484 from your router.

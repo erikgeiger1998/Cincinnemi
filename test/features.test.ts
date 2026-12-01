@@ -406,6 +406,27 @@ describe('profiles, libraries, settings and many viewers', () => {
   });
 });
 
+test('upgrading from version 0.2 looks titles up again and keeps history', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cincinnemi-upgrade2-'));
+  const old = new DatabaseSync(join(dir, 'cincinnemi.db'));
+  old.exec(MIGRATIONS[0]!);
+  old.exec(MIGRATIONS[1]!);
+  old.exec(`PRAGMA user_version = 2;
+    INSERT INTO users (id, username, password_hash, is_admin, created_at) VALUES (1, 'a', 'x', 1, 0);
+    INSERT INTO items (id, kind, key, root, path, title, signature, tmdb_checked, tmdb_id, added_at)
+      VALUES (1, 'movie', 'file:/mnt/a/f.mkv', '/mnt/a', '/mnt/a/f.mkv', 'F', '1:1', 1, 99, 0);
+    INSERT INTO my_list (user_id, item_id, added_at) VALUES (1, 1, 0);
+    INSERT INTO progress (user_id, item_id, position, watched, updated_at) VALUES (1, 1, 77, 0, 5);`);
+  old.close();
+  const db = openDatabase(dir);
+  const row = db.prepare('SELECT tmdb_id, tmdb_checked, signature, logo FROM items').get();
+  assert.deepEqual({ ...row }, { tmdb_id: 99, tmdb_checked: 0, signature: null, logo: null });
+  assert.equal((db.prepare('SELECT position FROM progress').get() as any).position, 77);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM my_list').get() as any).n, 1);
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test('upgrading from the first version keeps accounts, titles and watch history', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cincinnemi-upgrade-'));
   const old = new DatabaseSync(join(dir, 'cincinnemi.db'));

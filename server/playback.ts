@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import type { Config } from './config.ts';
+import { deviceArgs, encoderOrder, videoArgs, type Encoder, type Hardware } from './hardware.ts';
 import { HttpError } from './http.ts';
 import { inputArgs, run, type AudioTrack } from './media.ts';
 
@@ -14,6 +15,7 @@ export interface Playable {
   pixelFormat: string | null;
   height: number | null;
   audio: AudioTrack[];
+  hdr?: boolean;
 }
 
 /** What the viewer's browser says it can decode. */
@@ -57,12 +59,13 @@ export function hlsArgs(options: {
   audioIndex: number;
   copyVideo: boolean;
   output: string;
+  encoder?: Encoder;
+  device?: string;
 }): string[] {
-  const { item, start, audioIndex, copyVideo, output } = options;
+  const { item, start, audioIndex, copyVideo, output, encoder = 'software', device = '' } = options;
   const video = copyVideo
     ? ['-c:v', 'copy', ...(item.videoCodec === 'hevc' ? ['-tag:v', 'hvc1'] : [])]
-    : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-maxrate', '8M', '-bufsize', '16M',
-        '-vf', "scale=-2:'min(1080,trunc(ih/2)*2)'", '-pix_fmt', 'yuv420p',
+    : [...videoArgs(encoder, { height: 1080, crf: 22, bitrate: 8 }),
         '-force_key_frames', 'expr:gte(t,n_forced*4)'];
   // HEVC has to travel in fragmented MP4; H.264 uses the widely supported TS segments.
   const fragmented = copyVideo && item.videoCodec === 'hevc';
@@ -70,6 +73,7 @@ export function hlsArgs(options: {
     '-hide_banner', '-loglevel', 'error', '-nostdin',
     // Convert faster than real time without filling the disk with the whole film at once.
     '-readrate', '4',
+    ...(copyVideo ? [] : deviceArgs(encoder, device)),
     ...seekArgs(start, copyVideo),
     ...inputArgs(item.path),
     '-map', '0:V:0', '-map', `0:a:${audioIndex}?`, '-sn', '-dn',
@@ -176,13 +180,19 @@ export class Transcoder {
   #config: Config;
   #root: string;
   #window: Window;
+  #hardware: () => Hardware;
   #timers: NodeJS.Timeout[];
   /** Conversions being prepared: true when they convert video. */
   #starting = new Set<{ convertsVideo: boolean }>();
   #tidying = false;
 
-  constructor(config: Config, window: Window = { ahead: 180, behind: 120 }) {
+  constructor(
+    config: Config,
+    window: Window = { ahead: 180, behind: 120 },
+    hardware: () => Hardware = () => ({ available: false, message: '' }),
+  ) {
     this.#config = config;
+    this.#hardware = hardware;
     this.#window = window;
     this.#root = join(config.dataDir, 'transcodes');
     this.#timers = [
@@ -205,7 +215,7 @@ export class Transcoder {
     audioIndex: number,
     copyVideo: boolean,
     replaces?: string,
-  ): Promise<{ sessionId: string; start: number }> {
+  ): Promise<{ sessionId: string; start: number; accelerated: boolean }> {
     // Seeking or switching audio replaces this player's previous conversion.
     if (replaces && this.touch(replaces, userId)) await this.stop(replaces);
     if (this.#full(!copyVideo)) {
@@ -225,45 +235,56 @@ export class Transcoder {
     }
     const reservation = { convertsVideo: !copyVideo };
     this.#starting.add(reservation);
-    const release = () => this.#starting.delete(reservation);
     try {
       const start =
         copyVideo && position > 0
           ? await copyStart(this.#config, item.path, position).catch(() => position)
           : position;
-      const id = randomBytes(18).toString('base64url');
-      const dir = join(this.#root, id);
-      await mkdir(dir);
-      const args = hlsArgs({ item, start: position, audioIndex, copyVideo, output: dir });
-      const child = spawn(this.#config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'] });
-      const session: Session = {
-        id, userId, itemId: item.id, dir, process: child, lastUsed: Date.now(), failed: null,
-        convertsVideo: !copyVideo, start, viewer: 0, suspended: false,
-      };
-      let errors = '';
-      child.stderr!.on('data', (chunk: Buffer) => (errors = (errors + chunk).slice(-4000)));
-      child.on('error', (error) => (session.failed = error.message));
-      child.on('exit', (code) => {
-        if (code && this.#sessions.has(id)) {
-          session.failed = errors || `ffmpeg exited with ${code}`;
-          console.error(`Conversion of item ${item.id} failed:\n${session.failed}`);
-        }
-      });
-      this.#sessions.set(id, session);
-      release();
+      const order: Encoder[] = copyVideo ? ['software'] : encoderOrder(this.#hardware(), item.hdr === true);
+      for (const encoder of order) {
+        const id = randomBytes(18).toString('base64url');
+        const dir = join(this.#root, id);
+        await mkdir(dir);
+        const args = hlsArgs({
+          item, start: position, audioIndex, copyVideo, output: dir, encoder, device: this.#config.vaapiDevice,
+        });
+        const child = spawn(this.#config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+        const session: Session = {
+          id, userId, itemId: item.id, dir, process: child, lastUsed: Date.now(), failed: null,
+          convertsVideo: !copyVideo, start, viewer: 0, suspended: false,
+        };
+        let errors = '';
+        child.stderr!.on('data', (chunk: Buffer) => (errors = (errors + chunk).slice(-4000)));
+        child.on('error', (error) => (session.failed = error.message));
+        child.on('exit', (code) => {
+          if (code && this.#sessions.has(id)) {
+            session.failed = errors || `ffmpeg exited with ${code}`;
+            console.error(`Conversion of item ${item.id} (${encoder}) failed:\n${session.failed}`);
+          }
+        });
+        // From here the session itself counts against the limits.
+        this.#sessions.set(id, session);
+        this.#starting.delete(reservation);
 
-      const playlist = join(dir, 'index.m3u8');
-      const deadline = Date.now() + 30_000;
-      while (!(await stat(playlist).catch(() => null))) {
-        if (session.failed || !this.#sessions.has(id) || Date.now() > deadline) {
-          await this.stop(id);
-          throw new HttpError(500, 'The video could not be converted. The server log has the details.');
+        const playlist = join(dir, 'index.m3u8');
+        const deadline = Date.now() + 30_000;
+        let ready = false;
+        while (!session.failed && this.#sessions.has(id) && Date.now() <= deadline) {
+          if (await stat(playlist).catch(() => null)) {
+            ready = true;
+            break;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        if (ready) return { sessionId: id, start, accelerated: !copyVideo && encoder !== 'software' };
+        const replaced = !this.#sessions.has(id);
+        if (!replaced) this.#starting.add(reservation);
+        await this.stop(id);
+        if (replaced) break;
       }
-      return { sessionId: id, start };
+      throw new HttpError(500, 'The video could not be converted. The server log has the details.');
     } finally {
-      release();
+      this.#starting.delete(reservation);
     }
   }
 

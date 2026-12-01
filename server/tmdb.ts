@@ -24,9 +24,62 @@ interface Details extends Result {
   genres?: { name: string }[];
   credits?: { cast?: { name: string }[]; crew?: { name: string; job: string }[] };
   created_by?: { name: string }[];
+  images?: { backdrops?: Image[]; logos?: Image[] };
+  videos?: { results?: Video[] };
   poster_path?: string | null;
   backdrop_path?: string | null;
 }
+
+interface Image {
+  file_path: string;
+  iso_639_1: string | null;
+  vote_average?: number;
+  width?: number;
+}
+
+interface Video {
+  key: string;
+  site: string;
+  type: string;
+  iso_639_1?: string;
+  official?: boolean;
+}
+
+const byVotes = (a: Image, b: Image) => (b.vote_average ?? 0) - (a.vote_average ?? 0);
+
+/** The wide picture without lettering, as used behind a title. */
+export function chooseBackdrop(images: Image[]): string | null {
+  const plain = images.filter((image) => !image.iso_639_1);
+  const large = plain.filter((image) => (image.width ?? 0) >= 1920);
+  return (large.length ? large : plain).sort(byVotes)[0]?.file_path ?? null;
+}
+
+/** The title drawn as artwork, in the wanted language or else in English. */
+export function chooseLogo(images: Image[], language: string): string | null {
+  const usable = images.filter((image) => image.file_path.endsWith('.png'));
+  for (const wanted of [language, 'en', null]) {
+    const found = usable.filter((image) => image.iso_639_1 === wanted).sort(byVotes)[0];
+    if (found) return found.file_path;
+  }
+  return null;
+}
+
+/** A YouTube trailer, preferring the wanted language and official uploads. */
+export function chooseTrailer(videos: Video[], language: string): string | null {
+  const score = (v: Video) =>
+    (v.type === 'Trailer' ? 8 : 0) + (v.iso_639_1 === language ? 4 : v.iso_639_1 === 'en' ? 2 : 0) + (v.official ? 1 : 0);
+  const usable = videos.filter(
+    (v) => v.site === 'YouTube' && /^[\w-]{6,20}$/.test(v.key) && ['Trailer', 'Teaser'].includes(v.type),
+  );
+  return usable.sort((a, b) => score(b) - score(a))[0]?.key ?? null;
+}
+
+/** Everything about a title in one request, with artwork and videos in useful languages. */
+const extrasFor = (language: string) => ({
+  append_to_response: 'credits,images,videos',
+  include_image_language: `${language.slice(0, 2)},en,null`,
+  include_video_language: `${language.slice(0, 2)},en,null`,
+});
 
 interface Episode {
   episode_number: number;
@@ -46,9 +99,10 @@ interface Row {
   tmdb_id: number | null;
   imdb_id: string | null;
   nfo_fields: string;
+  manual_match: number;
 }
 
-const COLUMNS = 'id, kind, title, year, poster, backdrop, tmdb_id, imdb_id, nfo_fields';
+const COLUMNS = 'id, kind, title, year, poster, backdrop, tmdb_id, imdb_id, nfo_fields, manual_match';
 
 class TmdbError extends Error {
   status: number;
@@ -117,7 +171,8 @@ function client(db: Db, config: Config, request: typeof fetch) {
   /** Writes TMDB's details to a title. A hand-picked match replaces everything. */
   const apply = async (row: Row, tmdbId: number, manual: boolean): Promise<void> => {
     const type = typeOf(row.kind);
-    const details = await call<Details>(`/${type}/${tmdbId}`, { append_to_response: 'credits' });
+    const details = await call<Details>(`/${type}/${tmdbId}`, extrasFor(config.tmdbLanguage));
+    const language = config.tmdbLanguage.slice(0, 2);
     const people = {
       cast: (details.credits?.cast ?? []).slice(0, 10).map((p) => p.name),
       directors:
@@ -134,10 +189,14 @@ function client(db: Db, config: Config, request: typeof fetch) {
       details.poster_path && (manual || replaceable(row.poster))
         ? await download(details.poster_path, 'w500', `poster-${row.id}-${tmdbId}.jpg`)
         : null;
+    const wide = chooseBackdrop(details.images?.backdrops ?? []) ?? details.backdrop_path;
     const backdrop =
-      details.backdrop_path && (manual || replaceable(row.backdrop))
-        ? await download(details.backdrop_path, 'w1280', `backdrop-${row.id}-${tmdbId}.jpg`)
+      wide && (manual || replaceable(row.backdrop))
+        ? await download(wide, 'original', `backdrop-${row.id}-${tmdbId}.jpg`)
         : null;
+    const mark = chooseLogo(details.images?.logos ?? [], language);
+    const logo = mark ? await download(mark, 'w500', `logo-${row.id}-${tmdbId}.png`) : null;
+    const trailer = chooseTrailer(details.videos?.results ?? [], language);
 
     const local = new Set(manual ? [] : row.nfo_fields.split(','));
     const date = details.release_date ?? details.first_air_date;
@@ -158,10 +217,10 @@ function client(db: Db, config: Config, request: typeof fetch) {
          overview = COALESCE(?, overview), genres = COALESCE(?, genres), rating = COALESCE(?, rating),
          poster = COALESCE(?, poster), backdrop = COALESCE(?, backdrop),
          tmdb_id = ?, imdb_id = COALESCE(?, imdb_id), tmdb_checked = 1,
-         manual_match = MAX(manual_match, ?), people = ? WHERE id = ?`,
+         manual_match = MAX(manual_match, ?), people = ?, logo = ?, trailer = ? WHERE id = ?`,
     ).run(
       values.title!, values.year!, values.overview!, values.genres!, values.rating!, poster, backdrop,
-      tmdbId, details.imdb_id || null, manual ? 1 : 0, JSON.stringify(people), row.id,
+      tmdbId, details.imdb_id || null, manual ? 1 : 0, JSON.stringify(people), logo, trailer, row.id,
     );
   };
 
@@ -220,7 +279,8 @@ function client(db: Db, config: Config, request: typeof fetch) {
   const translate = async (problems: string[]): Promise<void> => {
     const used = new Set(listUsers(db).map((u) => APP_LANGUAGES[u.preferences.appLanguage]));
     const save = db.prepare(
-      `INSERT OR REPLACE INTO translations (item_id, language, title, overview, genres) VALUES (?, ?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO translations (item_id, language, title, overview, genres, logo, trailer)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const language of used) {
       if (!language || language === config.tmdbLanguage) continue;
@@ -234,11 +294,17 @@ function client(db: Db, config: Config, request: typeof fetch) {
           )
           .all(code) as { id: number; kind: string; tmdb_id: number }[];
         for (const row of titles) {
-          const details = await call<Details>(`/${typeOf(row.kind)}/${row.tmdb_id}`, { language });
+          const details = await call<Details>(`/${typeOf(row.kind)}/${row.tmdb_id}`, {
+            language,
+            ...extrasFor(language),
+          });
           const genres = details.genres?.map((g) => g.name) ?? [];
+          const mark = chooseLogo(details.images?.logos ?? [], code);
+          const logo = mark ? await download(mark, 'w500', `logo-${row.id}-${row.tmdb_id}-${code}.png`) : null;
           save.run(
             row.id, code, details.title ?? details.name ?? null, details.overview || null,
-            genres.length ? JSON.stringify(genres) : null,
+            genres.length ? JSON.stringify(genres) : null, logo,
+            chooseTrailer(details.videos?.results ?? [], code),
           );
         }
         const seasons = db
@@ -260,7 +326,7 @@ function client(db: Db, config: Config, request: typeof fetch) {
             .all(showId, season) as { id: number; episode: number }[];
           for (const row of rows) {
             const match = found.find((e) => e.episode_number === row.episode);
-            save.run(row.id, code, match?.name || null, match?.overview || null, null);
+            save.run(row.id, code, match?.name || null, match?.overview || null, null, null, null);
           }
         }
       } catch (error) {
@@ -292,7 +358,8 @@ export async function enrichFromTmdb(
     try {
       const id =
         row.tmdb_id ?? (row.imdb_id ? await tmdb.findByImdb(row.kind, row.imdb_id) : null) ?? (await tmdb.search(row));
-      if (id) await tmdb.apply(row, id, false);
+      // A match chosen by hand keeps overriding local files.
+      if (id) await tmdb.apply(row, id, row.manual_match === 1);
       else db.prepare('UPDATE items SET tmdb_checked = 1 WHERE id = ?').run(row.id);
     } catch (error) {
       // Left unchecked, so the next scan tries again.

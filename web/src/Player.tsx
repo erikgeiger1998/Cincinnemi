@@ -530,7 +530,8 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
             <strong>{card.showTitle ?? card.title}</strong>
             <small>
               {card.kind === 'episode' ? `${episodeCode(card)} · ${card.title}` : card.year}
-              {playback.converting === 'video' && ` · ${t('Converting video')}`}
+              {playback.converting === 'video' &&
+                ` · ${t(playback.accelerated ? 'Converting on the graphics card' : 'Converting video')}`}
             </small>
           </div>
         )}

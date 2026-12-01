@@ -3,6 +3,7 @@ import { api, type Card } from './api.ts';
 import { episodeCode, length, progressOf, quality, timeLeft } from './format.ts';
 import { navigate } from './hooks.ts';
 import { t } from './i18n.ts';
+import { TitleHeading, TrailerButton } from './media.tsx';
 
 const PATHS = {
   play: 'M8 5v14l11-7z',
@@ -29,6 +30,8 @@ const PATHS = {
   down: 'M22 3h-4v12h4zM2 14a2 2 0 0 0 2 2h6.3l-1 4.6v.4a1.500 1.500 0 0 0 .4 1l1.100 1 6.6-6.6a2 2 0 0 0 .6-1.400V5a2 2 0 0 0-2-2H7a2 2 0 0 0-1.800 1.200l-3 7.100a2 2 0 0 0-.2.7z',
   pip: 'M19 11h-8v6h8zm4 8V5a2 2 0 0 0-2-2H3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2zm-2 0H3V5h18z',
   speed: 'M20.4 8.6l-1.2 1.8a8 8 0 0 1-.2 7.6H5.100A8 8 0 0 1 15.6 6.900l1.800-1.200A10 10 0 0 0 3.4 19a2 2 0 0 0 1.700 1h13.900a2 2 0 0 0 1.700-1 10 10 0 0 0-.3-10.4zM10.600 15.400a2 2 0 0 0 2.800 0l5.700-8.500-8.500 5.700a2 2 0 0 0 0 2.800z',
+  download: 'M19 9h-4V3H9v6H5l7 7zM5 18v2h14v-2z',
+  film: 'M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V4z',
   folder: 'M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z',
 };
 
@@ -204,7 +207,8 @@ export function Hero({ items }: { items: Card[] }) {
   const [held, setHeld] = useState(false);
   useEffect(() => {
     if (held || items.length < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const timer = setInterval(() => setIndex((i) => i + 1), 9000);
+    // The picture stays while a window is open over it.
+    const timer = setInterval(() => !document.querySelector('dialog[open]') && setIndex((i) => i + 1), 9000);
     return () => clearInterval(timer);
   }, [held, items.length]);
   const card = items[index % items.length];
@@ -222,7 +226,7 @@ export function Hero({ items }: { items: Card[] }) {
       </div>
       <div className="hero-text">
         <span className="eyebrow">{t(card.kind === 'show' ? 'TV show' : 'Movie')}</span>
-        <h1>{card.title}</h1>
+        <TitleHeading card={card} />
         <Facts card={card} />
         {card.overview && <p className="overview">{card.overview}</p>}
         <div className="actions">
@@ -234,6 +238,7 @@ export function Hero({ items }: { items: Card[] }) {
           <Link to={`/title/${card.id}`} className={card.kind === 'movie' ? 'button' : 'button primary'}>
             <Icon name="info" /> {t(card.kind === 'show' ? 'See episodes' : 'More info')}
           </Link>
+          <TrailerButton key={`trailer-${card.id}`} card={card} />
           <ListButton key={card.id} card={card} />
         </div>
       </div>

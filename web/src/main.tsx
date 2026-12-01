@@ -17,6 +17,7 @@ interface Status {
   user: User | null;
   profiles: Profile[];
   tmdb: boolean;
+  downloads: boolean;
 }
 
 function Nav({ url, children }: { url: URL; children: ReactNode }) {
@@ -144,7 +145,7 @@ function App() {
       ) : section === 'search' ? (
         <SearchPage query={url.searchParams.get('q') ?? ''} />
       ) : section === 'title' && id && /^\d+$/.test(id) ? (
-        <TitlePage key={id} id={id} admin={user.isAdmin} />
+        <TitlePage key={id} id={id} admin={user.isAdmin} downloads={data.downloads} />
       ) : section === 'settings' ? (
         <SettingsPage user={user} section={id ?? ''} onChange={reload} />
       ) : (

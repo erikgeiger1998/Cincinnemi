@@ -224,6 +224,18 @@ a.hint { color: var(--accent); font-size: 0.85rem; text-decoration: underline; }
 .more { display: grid; gap: 6px; max-width: 260px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
 .more small { padding: 0 10px; }
 .more a { text-decoration: underline; }
+.title-logo img { display: block; max-width: min(480px, 76vw); max-height: clamp(90px, 24vh, 210px); object-fit: contain; object-position: left bottom; filter: drop-shadow(0 4px 18px rgb(0 0 0 / 0.6)); }
+.hero-art img { object-position: center 20%; }
+.modal { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto; padding: 20px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 16px; }
+.modal.wide { width: min(1100px, calc(100vw - 24px)); }
+.modal::backdrop { background: rgb(0 0 0 / 0.78); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.modal-head h2 { font-size: 1.2rem; overflow-wrap: anywhere; }
+.modal section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.modal section h3 { font-size: 1rem; }
+.modal p { overflow-wrap: anywhere; }
+.modal iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 10px; background: #000; }
+.modal progress { flex: 1; min-width: 0; accent-color: var(--accent); }
 .ranked { display: grid; grid-template-columns: auto 1fr; align-items: end; min-width: 0; scroll-snap-align: start; }
 .ranked > span { align-self: center; padding-right: 6px; font-size: clamp(3.5rem, 7vw, 6.5rem); font-weight: 900; line-height: 1; color: transparent; -webkit-text-stroke: 2px var(--accent); }
 .track:has(.ranked) { grid-auto-columns: clamp(190px, 21vw, 300px); }
@@ -232,6 +244,7 @@ a.hint { color: var(--accent); font-size: 0.85rem; text-decoration: underline; }
 .similar { padding-bottom: 40px; }
 .people-line { margin: 10px 0 0; max-width: 70ch; }
 .actions .round { width: 46px; height: 46px; align-self: center; }
+.thumbs { display: flex; gap: 8px; align-items: center; }
 .skip { position: absolute; right: var(--gutter); bottom: 130px; z-index: 12; background: rgb(243 244 248 / 0.95); color: #090b12; }
 .resume { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .resume .progress { position: static; width: min(320px, 55vw); }

@@ -5,6 +5,7 @@ import { episodeCode, length, progressOf, timeLeft } from './format.ts';
 import { navigate, useApi } from './hooks.ts';
 import { t } from './i18n.ts';
 import { MatchForm } from './match.tsx';
+import { DownloadButton, TitleHeading, TrailerButton } from './media.tsx';
 
 function Failed({ error, retry }: { error: string; retry: () => void }) {
   return (
@@ -166,7 +167,7 @@ export function SearchPage({ query }: { query: string }) {
   );
 }
 
-export function TitlePage({ id, admin }: { id: string; admin: boolean }) {
+export function TitlePage({ id, admin, downloads }: { id: string; admin: boolean; downloads: boolean }) {
   const { data, error, reload } = useApi<Detail>(`/items/${id}`);
   const [season, setSeason] = useState<number | null>(null);
   const [problem, setProblem] = useState('');
@@ -200,7 +201,7 @@ export function TitlePage({ id, admin }: { id: string; admin: boolean }) {
           <Art src={data.backdrop} title="" />
         </div>
         <div className="hero-text">
-          <h1>{data.title}</h1>
+          <TitleHeading card={data} />
           <Facts card={data} />
           {data.kind === 'movie' && progressOf(data) > 0 && (
             <div className="resume">
@@ -225,24 +226,28 @@ export function TitlePage({ id, admin }: { id: string; admin: boolean }) {
                 <Icon name="rewind" /> {t('Start over')}
               </Link>
             )}
+            <TrailerButton card={data} />
+            {downloads && data.kind === 'movie' && <DownloadButton id={data.id} />}
             <ListButton card={data} onChange={reload} />
-            {([1, -1] as const).map((value) => (
-              <button
-                key={value}
-                className={data.reaction === value ? 'round on' : 'round'}
-                aria-pressed={data.reaction === value}
-                aria-label={t(value === 1 ? 'I like this' : 'Not for me')}
-                title={t(value === 1 ? 'I like this' : 'Not for me')}
-                onClick={() =>
-                  api(`/items/${data.id}/reaction`, { body: { value: data.reaction === value ? 0 : value } }).then(
-                    reload,
-                    (e: Error) => setProblem(e.message),
-                  )
-                }
-              >
-                <Icon name={value === 1 ? 'up' : 'down'} />
-              </button>
-            ))}
+            <span className="thumbs">
+              {([1, -1] as const).map((value) => (
+                <button
+                  key={value}
+                  className={data.reaction === value ? 'round on' : 'round'}
+                  aria-pressed={data.reaction === value}
+                  aria-label={t(value === 1 ? 'I like this' : 'Not for me')}
+                  title={t(value === 1 ? 'I like this' : 'Not for me')}
+                  onClick={() =>
+                    api(`/items/${data.id}/reaction`, { body: { value: data.reaction === value ? 0 : value } }).then(
+                      reload,
+                      (e: Error) => setProblem(e.message),
+                    )
+                  }
+                >
+                  <Icon name={value === 1 ? 'up' : 'down'} />
+                </button>
+              ))}
+            </span>
             <button className="button" onClick={() => mark(data.id, !watched)}>
               <Icon name="check" /> {t(watched ? 'Mark as unwatched' : 'Mark as watched')}
             </button>
@@ -304,6 +309,7 @@ export function TitlePage({ id, admin }: { id: string; admin: boolean }) {
                       {e.overview && <p>{e.overview}</p>}
                     </div>
                   </Link>
+                  {downloads && <DownloadButton id={e.id} compact />}
                   <button
                     className={e.watched ? 'round on' : 'round'}
                     aria-pressed={e.watched}

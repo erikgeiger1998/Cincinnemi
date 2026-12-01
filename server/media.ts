@@ -52,6 +52,8 @@ export function chapterMarkers(chapters: RawChapter[]): Marker[] {
 }
 
 export interface Probe {
+  /** High dynamic range, which needs tone mapping when converted. */
+  hdr: boolean;
   markers: Marker[];
   duration: number;
   container: string;
@@ -67,6 +69,7 @@ interface RawStream {
   codec_type?: string;
   codec_name?: string;
   pix_fmt?: string;
+  color_transfer?: string;
   width?: number;
   height?: number;
   channels?: number;
@@ -119,6 +122,7 @@ export async function probe(ffprobe: string, path: string): Promise<Probe> {
     }));
 
   return {
+    hdr: video.color_transfer === 'smpte2084' || video.color_transfer === 'arib-std-b67',
     markers: chapterMarkers(data.chapters ?? []),
     duration: Number(data.format?.duration) || 0,
     container: data.format?.format_name ?? '',
