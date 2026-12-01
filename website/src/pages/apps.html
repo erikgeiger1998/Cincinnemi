@@ -14,8 +14,23 @@ nav: apps
 <section class="section" style="padding-top: 24px">
   <div class="wrap">
 
-    <div class="callout" style="margin-top: 0; margin-bottom: 40px">
-      <p><strong>Need a server first?</strong> On a Windows PC, download the installer from the <a href="{{REPO}}/releases/latest">latest release</a>: it includes everything and runs from the notification area. On Linux, one script does it. <a href="self-host.html">See how to set up a server</a>.</p>
+    <div class="platform-row" id="windows">
+      <div class="icon"><svg aria-hidden="true"><use href="#i-server"/></svg></div>
+      <div>
+        <h2>Windows PC <span class="badge badge--ready">Installer</span></h2>
+        <p>The server for your own movies and shows, for Windows 10 and 11. Run the installer and Cincinnemi lives in the notification area, next to the clock, with FFmpeg and everything else it needs included. It needs no administrator rights, restarts itself if it ever stops, and can start with Windows. Phones, tablets and televisions then connect with the address its menu shows.</p>
+        <div class="btn-row">
+          <a class="btn btn--small" href="{{REPO}}/releases/latest"><svg aria-hidden="true"><use href="#i-download"/></svg>Download for Windows</a>
+          <a class="btn btn--ghost btn--small" href="self-host.html#on-windows">Read the steps</a>
+        </div>
+        <ol>
+          <li>Download <code>Cincinnemi-Setup-&lt;version&gt;.exe</code> from the latest release and run it.</li>
+          <li>If Windows says it protected your PC, choose <em>More info</em>, then <em>Run anyway</em>. The installer is not signed yet.</li>
+          <li>Your browser opens. Create the administrator account, then add your movie and show folders under <em>Settings → Libraries</em>.</li>
+          <li>Allow Cincinnemi on <em>private networks</em> when Windows asks about the firewall.</li>
+        </ol>
+        <p class="mini">Graphics card conversion works with NVIDIA, Intel and AMD cards. Your library data stays in your Windows profile and is kept when you update. On Linux, <a href="self-host.html">one script does the same</a>.</p>
+      </div>
     </div>
 
     <div class="platform-row" id="web">
