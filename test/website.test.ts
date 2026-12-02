@@ -68,8 +68,8 @@ test('every section of the README and the Proxmox guide is on the website', () =
   const everything = pages.map((name) => read(name)).join('\n');
   const plain = (text: string) => text.replace(/`/g, '').replace(/&/g, '&amp;');
   const readme = readFileSync(join(site, '..', 'README.md'), 'utf8').replace(/```[\s\S]*?```/g, '');
-  // The Apps section is told in the apps page's own words; the rest is shown as it is.
-  const own = ['Contents', 'Apps', 'Using Cincinnemi', 'iPhone, iPad, Android and Google TV', 'LG television'];
+  // The Download and Apps sections are told in the apps page's own words; the rest is shown as it is.
+  const own = ['Contents', 'Download', 'Help test the Android app', 'How it fits together', 'Apps', 'Using Cincinnemi', 'iPhone, iPad, Android and Google TV', 'LG television'];
   for (const [, title] of readme.matchAll(/^##+ (.+)$/gm)) {
     if (own.includes(title!)) continue;
     assert.ok(everything.includes(`>${plain(title!)}</h`), `README section ${title}`);

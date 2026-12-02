@@ -257,6 +257,8 @@ export function enableTelevision(): void {
         event.preventDefault();
         const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
         if (dialog) dialog.close();
+        // Back on the first page leaves the app, as LG expects of apps on its televisions.
+        else if (location.pathname === '/' && /web0s|webos/i.test(navigator.userAgent)) window.close();
         else goBack('/');
         return;
       }

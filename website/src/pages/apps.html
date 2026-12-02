@@ -46,20 +46,23 @@ nav: apps
     <div class="platform-row" id="ios">
       <div class="icon"><svg aria-hidden="true"><use href="#i-phone"/></svg></div>
       <div>
-        <h2>iPhone &amp; iPad <span class="badge badge--soon">App Store soon</span></h2>
+        <h2>iPhone &amp; iPad <span class="badge badge--ready">App Store</span></h2>
         <p>A native app for iPhone and iPad (iOS and iPadOS 15 or newer), with the same design as the other apps. Your place and your choices follow you between devices.</p>
-        <p>The app is on its way to the App Store. Until then you can build it yourself on a Mac with Xcode: choose your team under <em>Signing &amp; Capabilities</em>, connect your device and run it. With a free Apple account the app stops opening after seven days and has to be installed again.</p>
-        <div class="btn-row"><a class="btn btn--ghost btn--small" href="{{REPO}}#iphone-ipad-android-and-google-tv">Build instructions</a></div>
+        <p>Free to install from the App Store. You can also build it yourself on a Mac with Xcode.</p>
+        <div class="btn-row"><a class="btn btn--small" href="https://apps.apple.com/ro/app/cincinnemi/id6841903320"><svg aria-hidden="true"><use href="#i-download"/></svg>Download on the App Store</a><a class="btn btn--ghost btn--small" href="{{REPO}}#iphone-ipad-android-and-google-tv">Build instructions</a></div>
       </div>
     </div>
 
     <div class="platform-row" id="android">
       <div class="icon"><svg aria-hidden="true"><use href="#i-tablet"/></svg></div>
       <div>
-        <h2>Android <span class="badge badge--ready">APK download</span></h2>
-        <p>Phones and tablets, with the same app as Google TV. Download the APK from the latest release on GitHub, open it, and allow installation from that source when Android asks. The app is also on its way to Google Play.</p>
+        <h2>Android <span class="badge badge--guide">Play: testers wanted</span></h2>
+        <p>Phones and tablets, with the same app as Google TV. Download the APK, open it, and allow installation from that source when Android asks.</p>
+        <p id="testers"><strong>The Google Play version is in testing and needs volunteers.</strong> Send the email address of your Google account through the <a href="{{REPO}}/security/advisories/new">private report form</a> (not a public issue). Once you are added, <a href="https://play.google.com/apps/testing/com.ggproduction.cincinnemi">join the test</a> and install it from <a href="https://play.google.com/store/apps/details?id=com.ggproduction.cincinnemi">Google Play</a>. Please stay in for at least 14 days. Your address is used only for access to the test.</p>
         <div class="btn-row">
-          <a class="btn btn--small" href="{{REPO}}/releases/latest"><svg aria-hidden="true"><use href="#i-download"/></svg>Download the APK</a>
+          <a class="btn btn--small" href="https://github.com/erikgeiger1998/Cincinnemi/raw/downloads/cincinnemi-0.6.0.apk"><svg aria-hidden="true"><use href="#i-download"/></svg>Download the APK</a>
+          <a class="btn btn--ghost btn--small" href="https://play.google.com/store/apps/details?id=com.ggproduction.cincinnemi">Google Play (testers)</a>
+          <a class="btn btn--ghost btn--small" href="https://github.com/erikgeiger1998/Cincinnemi/raw/downloads/cincinnemi-radarr-0.6.0.apk">APK with Radarr</a>
         </div>
         <p class="mini">An update must be signed like the version already installed. If Android refuses an update, remove the old app first, then install the new one.</p>
       </div>
@@ -89,11 +92,12 @@ adb install cincinnemi.apk</code></pre>
         <pre><code>npm install -g @webos-tools/cli
 ares-setup-device
 ares-novacom --device &lt;tv-name&gt; --getkey</code></pre>
+        <p>Ready-made packages: <a href="https://github.com/erikgeiger1998/Cincinnemi/raw/downloads/org.cincinnemi.tv_0.6.0_all.ipk">standard</a> or <a href="https://github.com/erikgeiger1998/Cincinnemi/raw/downloads/org.cincinnemi.tv.radarr_0.6.0_all.ipk">with Radarr</a>.</p>
         <ol start="3">
           <li>Package and install the app from the project's <code>apps/webos</code> folder:</li>
         </ol>
         <pre><code>ares-package apps/webos -o apps/dist
-ares-install --device &lt;tv-name&gt; apps/dist/org.cincinnemi.tv_0.5.0_all.ipk</code></pre>
+ares-install --device &lt;tv-name&gt; apps/dist/org.cincinnemi.tv_0.6.0_all.ipk</code></pre>
         <p class="mini">LG ends developer sessions after a while and then removes such apps, so extend the session in the Developer Mode app before it runs out. If LG's tools fail with an error about <code>isDate</code>, use an older Node.js (22 or earlier) for this step.</p>
       </div>
     </div>

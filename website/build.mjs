@@ -11,12 +11,12 @@ import { createRenderer } from './markdown.mjs';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = join(here, 'dist');
 // README sections that the website tells in its own pages, with their own pictures.
-const OWN = new Set(['Contents', 'Apps']);
+const OWN = new Set(['Contents', 'Download', 'Apps']);
 // Where the site is served. Set SITE_URL when it moves to a domain of its own.
 const SITE_URL = (process.env.SITE_URL ?? 'https://erikgeiger1998.github.io/Cincinnemi/').replace(/\/?$/, '/');
 const BASE_PATH = new URL(SITE_URL).pathname;
 const REPO = 'https://github.com/erikgeiger1998/Cincinnemi';
-const UPDATED = '1 December 2026';
+const UPDATED = '2 December 2026';
 const YEAR = new Date().getFullYear();
 
 rmSync(out, { recursive: true, force: true });

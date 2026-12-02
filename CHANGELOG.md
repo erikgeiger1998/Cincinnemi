@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2026-12-02
 
 Added
+- The iPhone and iPad app is on the App Store; the Android app is in testing on Google Play
+- On LG televisions, Back on the home page leaves the app
 - Radarr: searching also lists movies from Radarr. Choosing one (and a language) adds it to
   Radarr, a Requests page follows its progress, and it joins the library when downloaded.
   Administrators set the address, key, language profiles, folder and largest file size

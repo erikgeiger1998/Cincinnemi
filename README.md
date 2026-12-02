@@ -6,6 +6,13 @@ A self-hosted media server for your own movies and TV shows. It runs on your har
 reads your video folders and gives everyone in your home a modern streaming interface in
 the browser, and in apps for phones, tablets and televisions.
 
+<p align="center">
+  <a href="https://apps.apple.com/ro/app/cincinnemi/id6841903320"><img src="https://img.shields.io/badge/App_Store-iPhone_%26_iPad-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download Cincinnemi on the App Store"></a>
+  <a href="#help-test-the-android-app"><img src="https://img.shields.io/badge/Google_Play-testers_wanted-FFB43A?style=for-the-badge&logo=googleplay&logoColor=black" alt="Google Play: testers wanted"></a>
+  <a href="https://github.com/erikgeiger1998/Cincinnemi/releases/latest"><img src="https://img.shields.io/badge/Windows-installer-0078D4?style=for-the-badge" alt="Windows installer"></a>
+  <a href="#download"><img src="https://img.shields.io/badge/APK_%26_IPK-direct_download-3DDC84?style=for-the-badge&logo=android&logoColor=black" alt="Direct downloads"></a>
+</p>
+
 Current version: 0.6.0. The project is young, so please report problems you find.
 
 <p align="center">
@@ -28,6 +35,7 @@ Current version: 0.6.0. The project is young, so please report problems you find
 
 ## Contents
 
+- [Download](#download)
 - [Features](#features)
 - [Requirements](#requirements)
 - [Installation](#installation)
@@ -41,6 +49,55 @@ Current version: 0.6.0. The project is young, so please report problems you find
 - [Security](#security)
 - [Limitations](#limitations)
 - [Development](#development)
+
+## Download
+
+| Where you watch | Get it | Film requests (Radarr) |
+| --- | --- | --- |
+| iPhone and iPad | [App Store](https://apps.apple.com/ro/app/cincinnemi/id6841903320) | No |
+| Android phones, tablets, Google TV | [Google Play](https://play.google.com/store/apps/details?id=com.ggproduction.cincinnemi), in testing: [volunteers needed](#help-test-the-android-app) | No |
+| Android phones, tablets, Google TV, without a store | [cincinnemi-0.6.0.apk](https://github.com/erikgeiger1998/Cincinnemi/raw/downloads/cincinnemi-0.6.0.apk) | No |
+| The same, with film requests | [cincinnemi-radarr-0.6.0.apk](https://github.com/erikgeiger1998/Cincinnemi/raw/downloads/cincinnemi-radarr-0.6.0.apk) | Yes |
+| LG television | [org.cincinnemi.tv_0.6.0_all.ipk](https://github.com/erikgeiger1998/Cincinnemi/raw/downloads/org.cincinnemi.tv_0.6.0_all.ipk) | No |
+| LG television, with film requests | [org.cincinnemi.tv.radarr_0.6.0_all.ipk](https://github.com/erikgeiger1998/Cincinnemi/raw/downloads/org.cincinnemi.tv.radarr_0.6.0_all.ipk) | Yes |
+| Windows server | [Installer from the latest release](https://github.com/erikgeiger1998/Cincinnemi/releases/latest) | Included |
+| Linux or Docker server | [Installation](#installation) | Included |
+| Any browser | Open your server's address | Included |
+
+The apps are clients: you need a Cincinnemi server first, and no films come with them.
+The Radarr builds install beside the others, under their own name or ID. They come from the
+[`radarr-personal`](https://github.com/erikgeiger1998/Cincinnemi/tree/radarr-personal) branch. An APK from here is signed with a
+different key than the Google Play copy, so remove one before installing the other. LG
+packages need the TV's Developer Mode, see [LG television](#lg-television).
+
+### Help test the Android app
+
+The Google Play version is in **testing**, and I need volunteers before it can be released
+to everyone. You need an Android phone, tablet or Google TV and a Google account.
+
+1. Send me the email address of your Google account through the
+   [private report form](https://github.com/erikgeiger1998/Cincinnemi/security/advisories/new) (title it "Android tester").
+   Please do **not** post your address in a public issue.
+2. Wait until I have added you to the testers.
+3. [Join the test](https://play.google.com/apps/testing/com.ggproduction.cincinnemi), then install from [Google Play](https://play.google.com/store/apps/details?id=com.ggproduction.cincinnemi). The store link works
+   only for people who have been added.
+4. Stay in the test for at least 14 days, and tell me what breaks in an
+   [issue](https://github.com/erikgeiger1998/Cincinnemi/issues/new).
+
+Your address is used only to give you access to the test, and is removed if you ask.
+
+### How it fits together
+
+```mermaid
+flowchart LR
+  files[(Your video folders)] --> server[Cincinnemi server]
+  tmdb[TMDB: artwork and details] -.-> server
+  subs[OpenSubtitles] -.-> server
+  server --> web[Browsers]
+  server --> mobile[iPhone, iPad, Android, Google TV]
+  server --> lg[LG television]
+  server <-.optional.-> radarr[Your Radarr]
+```
 
 ## Features
 
@@ -56,6 +113,10 @@ Current version: 0.6.0. The project is young, so please report problems you find
 - A row for every category in your library, on the home page and the movie and show pages
 - My list, ratings, "Because you watched" suggestions and similar titles
 - Search by title, original title, category, actor or director, with or without accents
+
+**Requesting films** (optional, with your own Radarr)
+- Search finds films outside your library, and a Discover page filters them by genre, year and language
+- A Requests page follows each download; finished films join the library by themselves
 
 **Watching**
 - Plays files directly when the browser can, and converts only what is needed
@@ -252,7 +313,7 @@ accepted only for addresses inside a home network.
 
 Update the server before installing the apps: they need version 0.4.0 or newer.
 
-The apps are not in any store. You build them from this repository.
+The iPhone and iPad app is on the [App Store](https://apps.apple.com/ro/app/cincinnemi/id6841903320); the Android app is [in testing on Google Play](#help-test-the-android-app). Ready-made files are under [Download](#download), or build the apps yourself as below.
 
 ### iPhone, iPad, Android and Google TV
 
@@ -446,6 +507,18 @@ for the password. **Manage this device** removes remembered profiles.
 Under **Settings → My profile**, each person picks a picture, app language, preferred
 audio and subtitle languages, and autoplay.
 
+### Requesting films with Radarr
+
+If you run [Radarr](https://radarr.video), Cincinnemi can ask it for films. An administrator
+enters its address and API key under **Settings → Server**, then chooses the quality and
+language profiles, the folder and the largest file size. Use a folder that is also one of
+your libraries.
+
+People then search or open **Discover**, pick a film and a language, and follow it under
+**Requests**, where a request can be cancelled or repeated. The App Store, Google Play and
+standard APK and LG builds leave this out; use a browser or a Radarr build. Request only
+films you have the right to obtain.
+
 ### Subtitles
 
 Subtitles beside a video and text subtitles inside it are listed in the player.
@@ -572,7 +645,7 @@ audit.
 - Without a card that supports tone mapping, converted HDR video looks washed out
 - Offline watching saves files to the device; there is no offline mode inside the app
 - Picture-based subtitles (PGS, VobSub) are not shown
-- The apps have to be built and installed by hand; there is no Apple TV or Samsung app
+- The Google Play app is still in testing and the LG app is installed by hand; there is no Apple TV or Samsung app
 - No music, live TV or parental controls
 - The Docker image has no NVIDIA support yet
 
