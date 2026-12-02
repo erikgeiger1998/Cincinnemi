@@ -330,14 +330,14 @@ export async function createApp(
     if (!radarrConfigured(config)) return sendJson(res, 200, { enabled: false, requests: [] });
     const rows = db
       .prepare(
-        `SELECT r.tmdb_id, r.title, r.year, r.poster, r.requested_at, r.language, u.name AS by,
+        `SELECT r.tmdb_id, r.title, r.year, r.poster, r.requested_at, r.language, COALESCE(u.display_name, u.username) AS asked_by,
                 (SELECT id FROM items WHERE kind = 'movie' AND tmdb_id = r.tmdb_id LIMIT 1) AS item_id
          FROM radarr_requests r LEFT JOIN users u ON u.id = r.user_id
          WHERE (? = 1 OR r.user_id = ?) ORDER BY r.requested_at DESC LIMIT 100`,
       )
       .all(user.isAdmin ? 1 : 0, user.id) as {
         tmdb_id: number; title: string; year: number | null; poster: string | null;
-        requested_at: number; language: string | null; by: string | null; item_id: number | null;
+        requested_at: number; language: string | null; asked_by: string | null; item_id: number | null;
       }[];
     let progress = new Map<number, Awaited<ReturnType<typeof radarr.progress>> extends Map<number, infer P> ? P : never>();
     let problem: string | null = null;
@@ -354,7 +354,7 @@ export async function createApp(
         // Requests saved by an earlier version hold the address on TMDB's server.
         poster: r.poster?.startsWith('/api/') ? r.poster : proxiedPoster(r.poster ?? undefined),
         requestedAt: r.requested_at, language: r.language,
-        by: r.by, itemId: r.item_id,
+        by: r.asked_by, itemId: r.item_id,
         progress: r.item_id ? { state: 'ready' } : (progress.get(r.tmdb_id) ?? (problem ? null : { state: 'removed' })),
       })),
     });
