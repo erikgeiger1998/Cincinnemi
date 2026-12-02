@@ -5,6 +5,7 @@ import '../api.dart';
 import '../i18n.dart';
 import '../session.dart';
 import '../theme.dart';
+import '../tv_keyboard.dart';
 import '../ui.dart';
 import '../widgets.dart';
 
@@ -55,7 +56,11 @@ class _ConnectScreenState extends State<ConnectScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Logo(size: 46, stacked: true, align: CrossAxisAlignment.start),
+                const Logo(
+                  size: 46,
+                  stacked: true,
+                  align: CrossAxisAlignment.start,
+                ),
                 const SizedBox(height: 4),
                 const SectionTitle('', padding: EdgeInsets.zero),
                 const SizedBox(height: 34),
@@ -73,17 +78,15 @@ class _ConnectScreenState extends State<ConnectScreen> {
                 const SizedBox(height: 24),
                 Field(
                   label: tr('Server address'),
-                  child: TextField(
-                    key: const ValueKey('address'),
+                  child: RemoteTextField(
+                    fieldKey: const ValueKey('address'),
                     controller: _address,
+                    label: tr('Server address'),
+                    hintText: '192.168.1.50',
                     autofocus: true,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    keyboardType: TextInputType.url,
+                    url: true,
                     textInputAction: TextInputAction.go,
                     onSubmitted: (_) => _connect(),
-                    style: body(17),
-                    decoration: const InputDecoration(hintText: '192.168.1.50'),
                   ),
                 ),
                 if (_error != null)

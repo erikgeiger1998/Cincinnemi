@@ -6,6 +6,7 @@ import '../icons.dart';
 import '../models.dart';
 import '../session.dart';
 import '../theme.dart';
+import '../tv_keyboard.dart';
 import '../ui.dart';
 import '../widgets.dart';
 
@@ -83,28 +84,28 @@ class _AccountScreenState extends State<AccountScreen> {
             const SizedBox(height: 18),
             Field(
               label: tr('Username'),
-              child: TextField(
-                key: const ValueKey('username'),
+              child: RemoteTextField(
+                fieldKey: const ValueKey('username'),
                 controller: _username,
+                label: tr('Username'),
                 autofocus: true,
-                autocorrect: false,
                 textInputAction: TextInputAction.next,
                 autofillHints: const [AutofillHints.username],
-                style: body(17),
+                onDone: () => FocusScope.of(context).nextFocus(),
               ),
             ),
           ],
           const SizedBox(height: 14),
           Field(
             label: tr('Password'),
-            child: TextField(
-              key: const ValueKey('password'),
+            child: RemoteTextField(
+              fieldKey: const ValueKey('password'),
               controller: _password,
+              label: tr('Password'),
               autofocus: _locked != null,
               obscureText: true,
               autofillHints: const [AutofillHints.password],
               onSubmitted: (_) => _signIn(),
-              style: body(17),
             ),
           ),
           const SizedBox(height: 22),

@@ -14,3 +14,6 @@ website/demo/media/
 desktop/windows/stage/
 desktop/windows/cache/
 desktop/windows/out/
+
+# Generated store images (large)
+store-assets/

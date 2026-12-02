@@ -22,8 +22,26 @@ bool browsingOrientation() {
 bool isTelevision(Size size, TargetPlatform platform) =>
     platform == TargetPlatform.android &&
     size.width > size.height &&
-    size.shortestSide >= 500 &&
-    size.shortestSide < 600;
+    (televisionDevice || (size.shortestSide >= 500 && size.shortestSide < 600));
+
+/// True when Android says the device is a television. Many televisions report a
+/// 4K screen at a high density, so their size in logical pixels is far from 540.
+bool televisionDevice = false;
+
+/// The width, in logical pixels, that the television layout is drawn for.
+const televisionWidth = 1920.0;
+
+Future<void> detectTelevision() async {
+  try {
+    televisionDevice =
+        await const MethodChannel('cincinnemi/device').invokeMethod<bool>(
+          'television',
+        ) ??
+        false;
+  } on Object {
+    televisionDevice = false;
+  }
+}
 
 final _remoteKeys = {
   LogicalKeyboardKey.arrowUp,

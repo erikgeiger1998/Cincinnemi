@@ -29,8 +29,8 @@ month, only until the apps are approved.
    and `support.html#delete` for account deletion.
 3. **The demo server is running** and you have played something on it from a real phone with
    the real app. Keep `credentials.txt`.
-4. **Screenshots.** Take them on a real phone, a real iPad and a real television, with the
-   demo server's films (not the web interface). See the sizes below.
+4. **Screenshots.** The kit in `store-assets/` is ready (see "The image kit" below). Check a few
+   against the real app on a phone, an iPad and a Google TV before you upload.
 5. **The version.** `apps/mobile/pubspec.yaml` has `version: 0.5.0+2`: the name (`0.5.0`) is
    what people see, and the number after the `+` must **go up with every upload** to either
    store. Raise it before each build.
@@ -84,9 +84,8 @@ build still works but is signed with a debug key, which Google Play rejects.
 4. **Data safety:** no data collected or shared; data is encrypted in transit when https is
    used; deletion is by the server operator (store-listing.md has the wording).
 5. **Privacy policy:** the website's `privacy.html`.
-6. **Store listing:** the texts from store-listing.md, the icon (512 × 512, from
-   `docs/brand/icon.png`), a feature graphic (1024 × 500, such as `docs/brand/social-preview.jpg`
-   cropped), and 2 to 8 phone screenshots (at least 1080 pixels on the short side).
+6. **Store listing:** the texts from store-listing.md, the icon, the feature graphic and the
+   phone screenshots, all from the image kit below.
 7. **Testing → Closed testing:** upload the `.aab`, add testers by email, and start the test.
    Fix what they report. After 14 days with 12 testers, apply for production access.
 8. **Production:** create a release, upload the `.aab` again if the version number changed,
@@ -99,8 +98,10 @@ the leanback launcher, the TV banner and that no touch screen is needed.
 
 1. In the Play Console, open **Release → Setup → Advanced settings → Form factors** and add
    **Android TV** (this is also how Google TV apps are listed).
-2. Add **TV screenshots**, 1920 × 1080, at least one and ideally three or more, and keep the
-   banner `apps/mobile/android/app/src/main/res/drawable-xhdpi/tv_banner.png` (320 × 180).
+2. Add **TV screenshots**, 1920 × 1080, at least one and ideally three or more, and the
+   **TV banner**, 1280 × 720 (`store-assets/google-play/tv-banner-1280x720.png`). The banner
+   shown on the television's home screen comes from the app itself
+   (`apps/mobile/android/app/src/main/res/drawable-xhdpi/tv_banner.png`).
 3. Google reviews television apps against its TV quality list: the app must work completely
    with a remote's arrow keys, must not need a touch screen, must show a launcher icon and
    banner, and must work in landscape.
@@ -167,10 +168,37 @@ iPad. Connect to the demo server and play something. This is the best way to cat
 
 ### Screenshots
 
-Apple wants real screens of the app in use: the home page, a title, the player. Upload the set
-for the largest iPhone (6.9 inch, 1320 × 2868, or 6.5 inch, 1284 × 2778 or 1242 × 2688) and the
-largest iPad (13 inch, 2064 × 2752), because the app supports iPad. Screenshots from a real
-iPhone Pro Max and a real iPad Pro already have these sizes. Show the demo films, not your own.
+Apple wants real screens of the app in use. The ready-made set is in `store-assets/apple/`
+(see "The image kit" below). Apple's accepted sizes change between iPhone generations, so
+check the upload box in App Store Connect: it names the sizes it takes and rejects the rest.
+Show the demo films, not your own.
+
+## The image kit
+
+The folder `store-assets/` (not in git, it is large) holds every image, at its exact size. The
+screens are the real app running against the fictional demo library, with the headline and
+frame added. Nothing shows anyone's films.
+
+| Slot | Folder or file |
+| --- | --- |
+| App Store, iPhone (portrait, 1179 × 2556) | `apple/iphone-6.1in-portrait-1179x2556/` (7) |
+| App Store, iPhone (landscape, 2556 × 1179) | `apple/iphone-6.1in-landscape-2556x1179/` (2) |
+| App Store, iPad (2732 × 2048) | `apple/ipad-13in-landscape-2732x2048/` (6) |
+| App Store, iPhone Duo (2034 × 1398) | `apple/iphone-duo-landscape-2034x1398/` (5) |
+| App Store, header and search banner (5244 × 2950) | `apple/app-store-header-5244x2950.png`, `apple/app-store-search-banner-5244x2950.png` |
+| Google Play, phone (1080 × 1920) | `google-play/phone-1080x1920/` (7) |
+| Google Play, 7 and 10 inch tablets | `google-play/tablet-7in-1920x1200/`, `google-play/tablet-10in-2560x1600/` (6 each) |
+| Google Play, TV screenshots (1920 × 1080) | `google-play/tv-1920x1080/` (6, as the app draws them) |
+| Google Play, feature graphic and icon | `google-play/feature-graphic-1024x500.png`, `google-play/app-icon-512x512.png` |
+| Google Play, TV banner (1280 × 720) | `google-play/tv-banner-1280x720.png` |
+
+Upload one set per slot, in file-name order. Apple takes an orientation per size, so use the
+portrait iPhone set, or the landscape one, not both in the same size box.
+
+These were made from a web build of the app, which draws the same screens as the phone and
+television apps with the same fonts. Before the store review, compare two or three of them with
+what the app shows on a real device. If anything differs, the real device wins and the
+screenshot has to be retaken.
 
 ## 4. The review notes
 
@@ -183,7 +211,7 @@ their own computer. The app contains no content itself: it plays the person's ow
 their own server. On first launch it asks for the address of the server.
 
 To test it:
-1. Open the app. On the first screen, type the server address:  demo.example.com
+1. Open the app. On the first screen, type the server address:  https://cincin-test.aeghome49.ro
    and press Connect.
 2. Sign in with   Username: reviewer   Password: <password>
 3. The library has a few films and a show. Open "Big Buck Bunny" and press Play. Try the

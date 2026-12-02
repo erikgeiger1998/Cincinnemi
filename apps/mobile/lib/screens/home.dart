@@ -12,9 +12,11 @@ import '../preview.dart';
 import '../screen.dart';
 import '../session.dart';
 import '../theme.dart';
+import '../tv_keyboard.dart';
 import '../ui.dart';
 import '../widgets.dart';
 import 'collection.dart';
+import 'discover.dart';
 import 'player.dart';
 import 'title.dart';
 
@@ -31,6 +33,17 @@ typedef _Open = Future<void> Function(Item item, {bool play});
 
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
+
+  /// Whether the server has Radarr, which adds the Discover page.
+  bool _radarr = false;
+
+  @override
+  void initState() {
+    super.initState();
+    api.get('/api/radarr/requests').then((answer) {
+      if (mounted && answer is Map && answer['enabled'] == true) setState(() => _radarr = true);
+    }, onError: (_) {});
+  }
 
   /// Raised after watching something, so that lists are loaded again.
   int _version = 0;
@@ -94,19 +107,24 @@ class _HomeScreenState extends State<HomeScreen> {
               : PosterGrid(api: api, items: items, onOpen: _open),
         ),
       ),
+      4 => DiscoverScreen(api: api),
       _ => _ProfilePage(session: session),
     };
     final wide = MediaQuery.sizeOf(context).width >= 700;
+    // The pages by number, and the order the dock shows them in.
+    final everyEntry = {
+      0: DockEntry(label: tr('Home'), glyph: Glyph.home),
+      1: DockEntry(label: tr('Search'), glyph: Glyph.search),
+      2: DockEntry(label: tr('My list'), glyph: Glyph.list),
+      3: DockEntry(label: user.name, picture: Avatar(user.avatar, size: 25)),
+      4: DockEntry(label: tr('Discover'), glyph: Glyph.down),
+    };
+    final order = [0, 1, if (_radarr) 4, 2, 3];
     final dock = Dock(
       vertical: wide,
-      selected: _tab,
-      onSelect: (i) => setState(() => _tab = i),
-      entries: [
-        DockEntry(label: tr('Home'), glyph: Glyph.home),
-        DockEntry(label: tr('Search'), glyph: Glyph.search),
-        DockEntry(label: tr('My list'), glyph: Glyph.list),
-        DockEntry(label: user.name, picture: Avatar(user.avatar, size: 25)),
-      ],
+      selected: order.indexOf(_tab),
+      onSelect: (i) => setState(() => _tab = order[i]),
+      entries: [for (final i in order) everyEntry[i]!],
     );
     // The dock floats above the page. Pictures run beneath it; text stays clear of it.
     final tv = isTelevision(MediaQuery.sizeOf(context), defaultTargetPlatform);
@@ -135,7 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   selected: _tab,
                   onSelect: (i) => setState(() => _tab = i),
                   entries: [
-                    for (final i in [3, 1, 0, 2]) (i, dock.entries[i]),
+                    for (final i in [3, 1, 0, if (_radarr) 4, 2]) (i, everyEntry[i]!),
                   ],
                 ),
               )
@@ -485,8 +503,11 @@ class _Search extends StatefulWidget {
 }
 
 class _SearchState extends State<_Search> {
+  final _box = TextEditingController();
   Timer? _timer;
   List<Item>? _found;
+  List<RequestMovie> _more = [];
+  List<String> _languages = [];
   String _query = '';
   String? _error;
 
@@ -503,9 +524,28 @@ class _SearchState extends State<_Search> {
                   '/api/search?q=${Uri.encodeQueryComponent(asked)}',
                 ),
               );
+        // Movies from the whole world, if the server has Radarr. A failure there is not shown.
+        var more = <RequestMovie>[];
+        var languages = <String>[];
+        if (asked.isNotEmpty) {
+          try {
+            final radarr =
+                await widget.api.get('/api/radarr/search?q=${Uri.encodeQueryComponent(asked)}')
+                    as Map<String, dynamic>;
+            languages = [for (final l in radarr['languages'] as List) l as String];
+            more = [
+              for (final m in radarr['movies'] as List)
+                if ((m as Map)['inLibrary'] != true) RequestMovie(Map<String, dynamic>.from(m)),
+            ];
+          } on ApiError {
+            // Radarr is optional.
+          }
+        }
         if (!mounted || asked != _query) return;
         setState(() {
           _found = found;
+          _more = more;
+          _languages = languages;
           _error = null;
         });
       } on ApiError catch (error) {
@@ -517,6 +557,7 @@ class _SearchState extends State<_Search> {
   @override
   void dispose() {
     _timer?.cancel();
+    _box.dispose();
     super.dispose();
   }
 
@@ -526,18 +567,16 @@ class _SearchState extends State<_Search> {
       Padding(
         padding: const EdgeInsets.fromLTRB(18, 4, 18, 8),
         child: ArrowsLeave(
-          child: TextField(
-            key: const ValueKey('search'),
-            onChanged: _changed,
-            autocorrect: false,
-            style: body(17),
-            decoration: InputDecoration(
-              hintText: tr('Search your library'),
-              prefixIcon: const Padding(
-                padding: EdgeInsets.all(12),
-                child: CIcon(Glyph.search, size: 22, color: amber),
-              ),
+          child: RemoteTextField(
+            fieldKey: const ValueKey('search'),
+            controller: _box,
+            label: tr('Search your library'),
+            hintText: tr('Search your library'),
+            prefix: const Padding(
+              padding: EdgeInsets.all(12),
+              child: CIcon(Glyph.search, size: 22, color: amber),
             ),
+            onChanged: _changed,
           ),
         ),
       ),
@@ -546,12 +585,46 @@ class _SearchState extends State<_Search> {
             ? Notice(_error!)
             : _found == null
             ? const SizedBox()
-            : _found!.isEmpty
+            : _found!.isEmpty && _more.isEmpty
             ? Notice(tr('No matches.'))
-            : PosterGrid(
-                api: widget.api,
-                items: _found!,
-                onOpen: widget.onOpen,
+            : CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    sliver: SliverGrid.builder(
+                      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                        maxCrossAxisExtent: 170,
+                        childAspectRatio: MediaQuery.textScalerOf(context).scale(1) > 1 ? 0.5 : 0.54,
+                        crossAxisSpacing: 6,
+                        mainAxisSpacing: 12,
+                      ),
+                      itemCount: _found!.length,
+                      itemBuilder: (_, i) => PosterTile(
+                        api: widget.api,
+                        item: _found![i],
+                        onTap: () => widget.onOpen(_found![i]),
+                      ),
+                    ),
+                  ),
+                  if (_more.isNotEmpty) ...[
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(22, 22, 22, 6),
+                        child: Text(tr('Get more movies').toUpperCase(), style: marquee(26, weight: 900)),
+                      ),
+                    ),
+                    SliverList.builder(
+                      itemCount: _more.length,
+                      itemBuilder: (_, i) => RequestTile(
+                        key: ValueKey(_more[i].id),
+                        api: widget.api,
+                        movie: _more[i],
+                        languages: _languages,
+                      ),
+                    ),
+                  ],
+                  const SliverToBoxAdapter(child: SizedBox(height: 110)),
+                ],
               ),
       ),
     ],

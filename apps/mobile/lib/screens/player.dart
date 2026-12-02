@@ -20,9 +20,16 @@ import '../ui.dart';
 import '../widgets.dart';
 
 /// What this device can play without the server converting it first.
-Map<String, bool> deviceCapabilities({required bool apple}) => apple
+Map<String, bool> deviceCapabilities({
+  required bool apple,
+  bool television = false,
+}) => apple
     // AVPlayer: no MKV files, but HEVC and Dolby sound.
     ? {'hevc': true, 'ac3': true, 'mkv': false}
+    // A television: its decoder can fail on large HEVC files and even restart the
+    // set, so the server converts those to a stream every television plays.
+    : television
+    ? {'hevc': false, 'mkv': true, 'ac3': false}
     // Android: MKV and HEVC; Dolby sound is missing on many devices.
     : {'hevc': true, 'mkv': true, 'ac3': false};
 
@@ -91,6 +98,21 @@ class _PlayerScreenState extends State<PlayerScreen>
   FocusNode _node(String name) => name == 'play'
       ? _playButton
       : _buttons.putIfAbsent(name, () => FocusNode(debugLabel: name));
+
+  /// The buttons of the control row, left to right, as last drawn.
+  final List<FocusNode> _row = [];
+
+  /// Moves the selection one button along the row. Answers false when no button
+  /// of the row is selected.
+  bool _step(int direction) {
+    final at = _row.indexWhere((node) => node.hasFocus);
+    if (at < 0) return false;
+    final to = at + direction;
+    if (to >= 0 && to < _row.length && _row[to].context != null) {
+      _row[to].requestFocus();
+    }
+    return true;
+  }
 
   /// Selects the button used last, once the controls are on screen.
   void _reach() => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -247,7 +269,10 @@ class _PlayerScreenState extends State<PlayerScreen>
           'replaces': ?_playback?.sessionId,
           if (_compatible) 'compatible': true,
           if (_quality != 'auto') 'quality': _quality,
-          'caps': deviceCapabilities(apple: Platform.isIOS),
+          'caps': deviceCapabilities(
+            apple: Platform.isIOS,
+            television: televisionDevice,
+          ),
         }) as Json,
       );
       if (!mounted || ticket != _ticket) {
@@ -598,6 +623,10 @@ class _PlayerScreenState extends State<PlayerScreen>
     }
     if (event is! KeyDownEvent && event is! KeyRepeatEvent)
       return KeyEventResult.ignored;
+    if (sideways != 0 && event is KeyDownEvent && _step(sideways)) {
+      _showControls();
+      return KeyEventResult.handled;
+    }
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.mediaPlayPause ||
         key == LogicalKeyboardKey.mediaPlay ||
@@ -614,7 +643,12 @@ class _PlayerScreenState extends State<PlayerScreen>
           key == LogicalKeyboardKey.select ||
           key == LogicalKeyboardKey.enter ||
           key == LogicalKeyboardKey.space;
-      if (key == LogicalKeyboardKey.arrowLeft) {
+      if (sideways != 0 && _row.isNotEmpty) {
+        // The buttons are on screen but none is selected, as after a stall:
+        // the arrow selects one instead of winding.
+        _showControls();
+        _reach();
+      } else if (key == LogicalKeyboardKey.arrowLeft) {
         _seek(_position() - 10);
       } else if (key == LogicalKeyboardKey.arrowRight) {
         _seek(_position() + 10);
@@ -651,9 +685,15 @@ class _PlayerScreenState extends State<PlayerScreen>
     size: size,
     bare: true,
     // The play button changes its label, so it is known by one fixed name.
-    focusNode: _node(name ?? label),
+    focusNode: _rowNode(name ?? label),
     onTap: onPressed,
   );
+
+  FocusNode _rowNode(String name) {
+    final node = _node(name);
+    _row.add(node);
+    return node;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -669,6 +709,7 @@ class _PlayerScreenState extends State<PlayerScreen>
     final next = playback?.following;
     final playing = video?.value.isPlaying ?? false;
     final show = _controls || !playing || _error != null;
+    _row.clear();
 
     return Scaffold(
       backgroundColor: Colors.black,
