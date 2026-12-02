@@ -540,3 +540,5 @@ html.tv { font-size: clamp(18px, 1.5vw, 40px); }
 .radarr-results .tile select { width: 100%; }
 .radarr-languages { border: 0; padding: 0; display: grid; gap: 8px; }
 .page-head input.year { width: 110px; }
+.radarr-results + .more { height: 1px; }
+.request-actions { display: flex; gap: 8px; margin-top: 4px; }

@@ -75,7 +75,7 @@ export class Discover {
   genres = async (): Promise<{ id: number; name: string }[]> =>
     (await this.#call<{ genres: { id: number; name: string }[] }>('/genre/movie/list')).genres;
 
-  async #recommended(userId: number): Promise<TmdbMovie[]> {
+  async #recommended(userId: number, page: number): Promise<TmdbMovie[]> {
     const seen = this.#db
       .prepare(
         `SELECT items.tmdb_id AS id FROM progress JOIN items ON items.id = progress.item_id
@@ -84,9 +84,9 @@ export class Discover {
          ORDER BY progress.updated_at DESC LIMIT 6`,
       )
       .all(userId) as { id: number }[];
-    if (!seen.length) return (await this.#call<{ results: TmdbMovie[] }>('/trending/movie/week')).results;
+    if (!seen.length) return (await this.#call<{ results: TmdbMovie[] }>('/trending/movie/week', { page: String(page) })).results;
     const lists = await Promise.all(
-      seen.map(({ id }) => this.#call<{ results: TmdbMovie[] }>(`/movie/${id}/recommendations`).then((r) => r.results)),
+      seen.map(({ id }) => this.#call<{ results: TmdbMovie[] }>(`/movie/${id}/recommendations`, { page: String(page) }).then((r) => r.results)),
     );
     // Titles that several of the watched films point to come first.
     const score = new Map<number, { movie: TmdbMovie; hits: number }>();
@@ -98,13 +98,13 @@ export class Discover {
     return [...score.values()].sort((a, b) => b.hits - a.hits).map((e) => e.movie);
   }
 
-  async find(userId: number, filters: Filters): Promise<Discovered[]> {
+  async find(userId: number, filters: Filters): Promise<{ movies: Discovered[]; more: boolean }> {
     const { browse, genre, yearFrom, yearTo, original, page } = filters;
     const today = new Date().toISOString().slice(0, 10);
     let results: TmdbMovie[];
     const filtered = genre || yearFrom || yearTo || original;
     if (browse === 'recommended' && !filtered) {
-      results = page > 1 ? [] : await this.#recommended(userId);
+      results = await this.#recommended(userId, page);
     } else if (browse === 'trending' && !filtered) {
       results = (await this.#call<{ results: TmdbMovie[] }>('/trending/movie/week', { page: String(page) })).results;
     } else {
@@ -124,7 +124,8 @@ export class Discover {
       if (browse === 'new') query['vote_count.gte'] = '5';
       results = (await this.#call<{ results: TmdbMovie[] }>('/discover/movie', query)).results;
     }
-    return this.#present(results.filter((m) => m.id && m.title));
+    // Titles already owned are left out, so an empty page does not mean the end.
+    return { movies: this.#present(results.filter((m) => m.id && m.title)), more: results.length > 0 };
   }
 
   #present(movies: TmdbMovie[]): Discovered[] {

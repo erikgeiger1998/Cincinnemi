@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type Card, type Collection, type Detail, type Home, type RadarrMovie, type RadarrRequest, type User } from './api.ts';
 import { Art, Facts, Hero, Icon, Link, ListButton, Notice, Row, Spinner, Tile } from './components.tsx';
 import { episodeCode, LANGUAGES, languageName, length, progressOf, timeLeft } from './format.ts';
 import { navigate, useApi } from './hooks.ts';
 import { language, t } from './i18n.ts';
 import { MatchForm } from './match.tsx';
+import { ConfirmButton } from './ui.tsx';
 import { DownloadButton, TitleHeading, TrailerButton } from './media.tsx';
 import { useBackdropPreview } from './preview.tsx';
 import { onTelevision } from './tv.ts';
@@ -269,8 +270,19 @@ export function RequestsPage() {
     const timer = setInterval(reload, 10_000);
     return () => clearInterval(timer);
   }, [reload]);
+  const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
   if (error) return <Failed error={error} retry={reload} />;
   if (!data) return <Spinner />;
+  const act = (path: string, method: string) => {
+    const id = Number(path.split('/')[3]);
+    api(path, { method }).then(
+      () => {
+        setNotice({ id, text: method === 'POST' ? t('Radarr was asked to look again.') : '' });
+        reload();
+      },
+      (e: Error) => setNotice({ id, text: e.message }),
+    );
+  };
   const describe = (r: RadarrRequest): string => {
     const p = r.progress;
     if (!p) return t('Status unknown');
@@ -303,6 +315,21 @@ export function RequestsPage() {
                 <span role="status">{describe(r)}</span>
                 {r.progress?.state === 'downloading' && <progress max={100} value={r.progress.percent ?? 0} />}
                 {r.by && <small>{t('Requested by {name}', { name: r.by })}</small>}
+                {r.progress?.state !== 'ready' && (
+                  <span className="request-actions">
+                    {r.progress?.state !== 'downloaded' && r.progress?.state !== 'downloading' && (
+                      <button className="button small" onClick={() => act(`/radarr/requests/${r.tmdbId}/retry`, 'POST')}>
+                        {t('Request again')}
+                      </button>
+                    )}
+                    <ConfirmButton
+                      label={t('Cancel request')}
+                      confirm={t('Cancel it?')}
+                      onConfirm={() => act(`/radarr/requests/${r.tmdbId}`, 'DELETE')}
+                    />
+                  </span>
+                )}
+                {notice && notice.id === r.tmdbId && <small role="alert">{notice.text}</small>}
               </div>
             </li>
           ))}
@@ -375,7 +402,8 @@ function RequestGrid({ movies, languages }: { movies: RadarrMovie[]; languages: 
               <small role="status">
                 {state === 'busy'
                   ? t('Requesting…')
-                  : t(movie.downloaded ? 'Downloaded, adding soon' : 'Requested. It will appear in your library when downloaded.')}
+                  : t(movie.downloaded ? 'Downloaded, adding soon' : 'Requested. It will appear in your library when downloaded.')}{' '}
+                {state !== 'busy' && <Link to="/requests">{t('See progress')}</Link>}
               </small>
             ) : (
               <>
@@ -415,7 +443,9 @@ export function DiscoverPage() {
     genres: { id: number; name: string }[];
     languages: string[];
     movies: RadarrMovie[];
+    more: boolean;
   }>(`/discover?${query}`);
+  const end = useRef<HTMLDivElement>(null);
   // Changing a filter starts the list again from the first page.
   const change = (set: (value: string) => void) => (e: { target: { value: string } }) => {
     set(e.target.value);
@@ -423,6 +453,21 @@ export function DiscoverPage() {
     setPages([]);
   };
   const shown = [...pages, ...(data?.movies ?? [])].filter((m, i, all) => all.findIndex((o) => o.tmdbId === m.tmdbId) === i);
+  // Scrolling to the end of the list loads the next page.
+  useEffect(() => {
+    const mark = end.current;
+    if (!mark || !data?.more) return;
+    const watcher = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.isIntersecting) return;
+        setPages(shown);
+        setPage((now) => now + 1);
+      },
+      { rootMargin: '600px' },
+    );
+    watcher.observe(mark);
+    return () => watcher.disconnect();
+  }, [data, shown.length]);
   const year = new Date().getFullYear();
   return (
     <main className="page">
@@ -465,17 +510,7 @@ export function DiscoverPage() {
           <section className="radarr-results">
             <RequestGrid movies={shown} languages={data?.languages ?? []} />
           </section>
-          {data && data.movies.length > 0 && browse !== 'recommended' && (
-            <button
-              className="button"
-              onClick={() => {
-                setPages(shown);
-                setPage(page + 1);
-              }}
-            >
-              {t('Show more')}
-            </button>
-          )}
+          {data?.more && <div ref={end} className="more" aria-hidden />}
         </>
       ) : (
         <p className="muted">{t('No matches.')}</p>

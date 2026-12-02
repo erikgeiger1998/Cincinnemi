@@ -285,7 +285,7 @@ export async function createApp(
     const browse = url.searchParams.get('browse') as Browse;
     const original = url.searchParams.get('original') ?? '';
     genreList ??= await discover.genres();
-    const movies = await discover.find(user.id, {
+    const { movies, more } = await discover.find(user.id, {
       browse: BROWSES.includes(browse) ? browse : 'recommended',
       genre: number('genre', 1, 100_000),
       yearFrom: number('from', 1888, 2100),
@@ -293,7 +293,7 @@ export async function createApp(
       original: LANGUAGE_CODES.includes(original) ? original : undefined,
       page: number('page', 1, 20) ?? 1,
     });
-    sendJson(res, 200, { genres: genreList, languages: Object.keys(config.radarrLanguages), movies });
+    sendJson(res, 200, { genres: genreList, languages: Object.keys(config.radarrLanguages), movies, more });
   });
 
   const posters = new Map<string, Buffer>();
@@ -358,6 +358,35 @@ export async function createApp(
         progress: r.item_id ? { state: 'ready' } : (progress.get(r.tmdb_id) ?? (problem ? null : { state: 'removed' })),
       })),
     });
+  });
+
+  /** A request its owner made, or any request for an administrator. */
+  const ownRequest = (user: User, id: string | undefined) => {
+    const row = db.prepare('SELECT tmdb_id, user_id, language FROM radarr_requests WHERE tmdb_id = ?').get(Number(id)) as
+      | { tmdb_id: number; user_id: number | null; language: string | null }
+      | undefined;
+    if (!row) throw new HttpError(404, 'That request no longer exists.');
+    if (!user.isAdmin && row.user_id !== user.id) throw new HttpError(403, 'Only the person who asked can change a request.');
+    return row;
+  };
+  const inLibrary = (tmdbId: number) =>
+    Boolean(db.prepare("SELECT 1 FROM items WHERE kind = 'movie' AND tmdb_id = ?").get(tmdbId));
+
+  signedIn('DELETE', /^\/api\/radarr\/requests\/(\d+)$/, async ({ res, params }, user) => {
+    const row = ownRequest(user, params[0]);
+    if (inLibrary(row.tmdb_id)) throw new HttpError(400, 'That movie is already in the library.');
+    await radarr.remove(row.tmdb_id);
+    db.prepare('DELETE FROM radarr_requests WHERE tmdb_id = ?').run(row.tmdb_id);
+    sendJson(res, 200, { ok: true });
+  });
+
+  /** Asks Radarr to look again, or adds the movie again if it was taken out of Radarr. */
+  signedIn('POST', /^\/api\/radarr\/requests\/(\d+)\/retry$/, async ({ res, params }, user) => {
+    const row = ownRequest(user, params[0]);
+    if (!searches.allow(`radarr-add|${user.id}`)) throw new HttpError(429, 'Too many requests. Try again in a few minutes.');
+    await radarr.add(row.tmdb_id, row.language && row.language in config.radarrLanguages ? row.language : undefined);
+    void watchRadarr();
+    sendJson(res, 200, { ok: true });
   });
 
   signedIn('POST', /^\/api\/radarr\/add$/, async ({ req, res }, user) => {

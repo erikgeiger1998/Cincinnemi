@@ -111,7 +111,11 @@ export class Radarr {
     const found = await this.#call<RadarrApiMovie[]>(`/movie/lookup?term=${encodeURIComponent(`tmdb:${tmdbId}`)}`);
     const movie = Array.isArray(found) ? found.find((m) => m.tmdbId === tmdbId) : undefined;
     if (!movie) throw new HttpError(404, 'Radarr does not know that movie.');
-    if (movie.id) return; // already requested
+    if (movie.id) {
+      // Already in Radarr: ask it to look for a download again.
+      await this.#call('/command', { method: 'POST', body: { name: 'MoviesSearch', movieIds: [movie.id] } });
+      return;
+    }
     const { profiles, folders } = await this.options();
     const rootFolderPath = this.#config.radarrRootFolder || folders[0]?.path;
     const qualityProfileId =
@@ -126,6 +130,14 @@ export class Radarr {
         minimumAvailability: this.#config.radarrAvailability,
         addOptions: { searchForMovie: true } },
     });
+  }
+
+  /** Takes the movie out of Radarr, which also stops its download. Files already on disk are kept. */
+  async remove(tmdbId: number): Promise<void> {
+    const found = await this.#call<RadarrApiMovie[]>(`/movie/lookup?term=${encodeURIComponent(`tmdb:${tmdbId}`)}`);
+    const id = (Array.isArray(found) ? found : []).find((m) => m.tmdbId === tmdbId)?.id;
+    if (!id) return;
+    await this.#call(`/movie/${id}?deleteFiles=false&addImportExclusion=false`, { method: 'DELETE' });
   }
 
   /**
