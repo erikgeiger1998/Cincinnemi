@@ -23,8 +23,7 @@
   }
 
   function open(server) {
-    // "store=1" leaves film requests out of the app that LG distributes.
-    window.location.href = server + '/?tv=1&store=1';
+    window.location.href = server + '/?tv=1&store=0';
   }
 
   /** Resolves with the server's address if a Cincinnemi server answers there. */
