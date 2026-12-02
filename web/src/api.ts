@@ -94,8 +94,9 @@ export interface RadarrRequest {
   by: string | null;
   /** Set once the movie is in the library. */
   itemId: number | null;
+  warning?: string | null;
   progress: {
-    state: 'ready' | 'searching' | 'downloading' | 'downloaded' | 'problem' | 'removed';
+    state: 'ready' | 'searching' | 'downloading' | 'importing' | 'downloaded' | 'problem' | 'removed';
     percent?: number;
     timeLeft?: string;
     message?: string;

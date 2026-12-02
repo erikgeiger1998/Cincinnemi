@@ -90,6 +90,7 @@ export const TRANSLATIONS: Record<string, [hu: string, ro: string]> = {
   "Cancel it?": ["Visszavonod?", "Anulezi?"],
   "Radarr was asked to look again.": ["A Radarr újra keresni fog.", "Radarr a fost rugat să caute din nou."],
   "See progress": ["Állapot megtekintése", "Vezi progresul"],
+  "Download finished. Radarr is moving it into place…": ["Letöltés kész. A Radarr a helyére teszi…", "Descărcare terminată. Radarr o mută la locul ei…"],
   "Get more movies": ["További filmek beszerzése", "Obține mai multe filme"],
   "Requesting…": ["Kérés küldése…", "Se solicită…"],
   "Downloaded, adding soon": ["Letöltve, hamarosan megjelenik", "Descărcat, va apărea în curând"],

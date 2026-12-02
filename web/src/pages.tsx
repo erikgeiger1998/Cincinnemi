@@ -288,6 +288,7 @@ export function RequestsPage() {
     if (!p) return t('Status unknown');
     switch (p.state) {
       case 'ready': return t('In your library');
+      case 'importing': return t('Download finished. Radarr is moving it into place…');
       case 'downloaded': return t('Downloaded, adding to your library…');
       case 'downloading': return `${t('Downloading')} ${p.percent ?? 0}%${p.timeLeft ? ` · ${p.timeLeft}` : ''}`;
       case 'problem': return `${t('Problem')}: ${p.message ?? ''}`;
@@ -313,6 +314,7 @@ export function RequestsPage() {
                   {r.language ? ` · ${languageName(r.language)}` : ''}
                 </b>
                 <span role="status">{describe(r)}</span>
+                {r.warning && <small>{r.warning}</small>}
                 {r.progress?.state === 'downloading' && <progress max={100} value={r.progress.percent ?? 0} />}
                 {r.by && <small>{t('Requested by {name}', { name: r.by })}</small>}
                 {r.progress?.state !== 'ready' && (

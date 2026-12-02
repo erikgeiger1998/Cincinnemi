@@ -246,12 +246,35 @@ export async function createApp(
 
   const radarr = new Radarr(config, options.fetch);
   let seenDownloads = -1;
+  /** When each finished download last made a scan, so one that never matches is not scanned forever. */
+  const scannedFor = new Map<number, number>();
   const watchRadarr = async () => {
     if (!radarrConfigured(config)) return;
     try {
+      const waiting = (
+        db
+          .prepare(
+            "SELECT r.tmdb_id AS id FROM radarr_requests r WHERE NOT EXISTS (SELECT 1 FROM items WHERE kind = 'movie' AND tmdb_id = r.tmdb_id)",
+          )
+          .all() as { id: number }[]
+      ).map((row) => row.id);
+      let scan = false;
+      if (waiting.length) {
+        const progress = await radarr.progress();
+        for (const id of waiting) {
+          if (progress.get(id)?.state !== 'downloaded') continue;
+          // A movie Radarr has finished is looked for in the libraries now, and again every ten minutes.
+          if (Date.now() - (scannedFor.get(id) ?? 0) > 10 * 60_000) {
+            scannedFor.set(id, Date.now());
+            scan = true;
+          }
+        }
+      }
       const count = await radarr.downloaded();
-      if (seenDownloads >= 0 && count !== seenDownloads) void scanner.scan();
+      // Movies added in Radarr itself count too.
+      if (seenDownloads >= 0 && count !== seenDownloads) scan = true;
       seenDownloads = count;
+      if (scan) void scanner.scan();
     } catch {
       /* Radarr may be down; try again next time. */
     }
@@ -346,6 +369,7 @@ export async function createApp(
     } catch (error) {
       problem = error instanceof HttpError ? error.message : 'Radarr cannot be reached.';
     }
+    if ([...progress.values()].some((p) => p.state === 'downloaded') && rows.some((r) => !r.item_id)) void watchRadarr();
     sendJson(res, 200, {
       enabled: true,
       problem,
@@ -356,6 +380,11 @@ export async function createApp(
         requestedAt: r.requested_at, language: r.language,
         by: r.asked_by, itemId: r.item_id,
         progress: r.item_id ? { state: 'ready' } : (progress.get(r.tmdb_id) ?? (problem ? null : { state: 'removed' })),
+        // Downloaded, but not found by the scans: it may be in a folder that is not a library here.
+        warning:
+          !r.item_id && progress.get(r.tmdb_id)?.state === 'downloaded'
+            ? `Radarr saved it in ${progress.get(r.tmdb_id)?.folder ?? 'its folder'}. If it does not appear soon, make sure that folder is inside one of your movie libraries.`
+            : null,
       })),
     });
   });
@@ -858,7 +887,7 @@ export async function createApp(
       void scanner.scan();
       reschedule();
       void watchRadarr();
-      radarrTimer = setInterval(() => void watchRadarr(), 60_000);
+      radarrTimer = setInterval(() => void watchRadarr(), 30_000);
       radarrTimer.unref();
     },
     async close() {

@@ -22,6 +22,8 @@ interface RadarrApiMovie {
   images?: { coverType?: string; remoteUrl?: string; url?: string }[];
   hasFile?: boolean;
   monitored?: boolean;
+  path?: string;
+  movieFile?: { path?: string };
 }
 
 interface QueueRecord {
@@ -31,15 +33,19 @@ interface QueueRecord {
   timeleft?: string;
   errorMessage?: string;
   trackedDownloadStatus?: string;
+  trackedDownloadState?: string;
+  status?: string;
   statusMessages?: { messages?: string[] }[];
 }
 
 /** searching: Radarr is looking for a release. */
 export interface Progress {
-  state: 'searching' | 'downloading' | 'downloaded' | 'problem';
+  state: 'searching' | 'downloading' | 'importing' | 'downloaded' | 'problem';
   percent?: number;
   timeLeft?: string;
   message?: string;
+  /** Where Radarr keeps the movie. */
+  folder?: string;
 }
 
 /** Posters come from TMDB's image server; the browser gets them through this server instead. */
@@ -184,12 +190,18 @@ export class Radarr {
     for (const movie of Array.isArray(movies) ? movies : []) {
       if (!movie.tmdbId) continue;
       const job = movie.id ? queued.get(movie.id) : undefined;
-      if (movie.hasFile) result.set(movie.tmdbId, { state: 'downloaded' });
-      else if (job) {
+      if (movie.hasFile) {
+        const file = movie.movieFile?.path ?? movie.path;
+        result.set(movie.tmdbId, { state: 'downloaded', folder: file ? file.replace(/[\\/][^\\/]*$/, '') : undefined });
+      } else if (job) {
         const failed = job.trackedDownloadStatus === 'warning' || job.trackedDownloadStatus === 'error';
+        // The download is complete, and Radarr is about to move it into place.
+        const finished =
+          ['importPending', 'importing', 'imported'].includes(job.trackedDownloadState ?? '') ||
+          (Boolean(job.size) && job.sizeleft === 0);
         result.set(movie.tmdbId, {
-          state: failed ? 'problem' : 'downloading',
-          percent: job.size ? Math.round((1 - (job.sizeleft ?? 0) / job.size) * 100) : 0,
+          state: failed ? 'problem' : finished ? 'importing' : 'downloading',
+          percent: finished ? 100 : job.size ? Math.floor((1 - (job.sizeleft ?? 0) / job.size) * 100) : 0,
           timeLeft: job.timeleft,
           message: failed ? (job.statusMessages?.[0]?.messages?.[0] ?? job.errorMessage ?? 'Radarr reports a problem.') : undefined,
         });
