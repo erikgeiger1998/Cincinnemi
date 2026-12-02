@@ -1,0 +1,6 @@
+{$DEMO_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy cincinnemi:8484 {
+		flush_interval -1
+	}
+}

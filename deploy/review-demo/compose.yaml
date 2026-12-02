@@ -1,0 +1,42 @@
+# A public demonstration server for app store reviewers.
+#
+# Reviewers at Apple and Google cannot reach your home network, so they need a Cincinnemi
+# server on the internet, with https, a demo account and a few videos. This starts one,
+# next to Caddy, which gets and renews the https certificate by itself.
+# See README.md in this folder.
+services:
+  cincinnemi:
+    image: ghcr.io/erikgeiger1998/cincinnemi:latest
+    restart: unless-stopped
+    init: true
+    environment:
+      CINCINNEMI_TRUST_PROXY: "1"
+      CINCINNEMI_MAX_TRANSCODES: "2"
+      CINCINNEMI_PREVIEWS: "1"
+      CINCINNEMI_ALLOW_DOWNLOADS: "0"
+    volumes:
+      - cincinnemi-data:/data
+      - ./media:/media:ro
+    ports:
+      # Only this computer can use this one. It is for bootstrap.sh; the world uses Caddy.
+      - "127.0.0.1:8484:8484"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - cincinnemi
+    environment:
+      DEMO_DOMAIN: ${DEMO_DOMAIN:?Set DEMO_DOMAIN in .env, for example demo.example.com}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  cincinnemi-data:
+  caddy-data:
+  caddy-config:
