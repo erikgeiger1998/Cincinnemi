@@ -22,7 +22,7 @@ import { Previews, type PreviewSource } from './previews.ts';
 import {
   HLS_FILE, isQuality, planPlayback, QUALITIES, readCapabilities, Transcoder, type Playable, type Quality, type Window,
 } from './playback.ts';
-import { Radarr, radarrConfigured } from './radarr.ts';
+import { POSTER_PATH, proxiedPoster, Radarr, radarrConfigured } from './radarr.ts';
 import { createRouter } from './router.ts';
 import { Scanner } from './scanner.ts';
 import { applyStoredSettings } from './settings.ts';
@@ -270,6 +270,31 @@ export async function createApp(
     sendJson(res, 200, { enabled: true, languages: Object.keys(config.radarrLanguages), movies });
   });
 
+  const posters = new Map<string, Buffer>();
+  signedIn('GET', /^\/api\/radarr\/poster$/, async ({ res, url }) => {
+    const path = url.searchParams.get('p') ?? '';
+    if (!POSTER_PATH.test(path)) throw new HttpError(400, 'Not a poster.');
+    let body = posters.get(path);
+    if (!body) {
+      let answer: Response;
+      try {
+        answer = await (options.fetch ?? fetch)(`https://image.tmdb.org/t/p/w342${path}`, { signal: AbortSignal.timeout(10_000) });
+      } catch {
+        throw new HttpError(502, 'The poster cannot be loaded.');
+      }
+      if (!answer.ok) throw new HttpError(404, 'No such poster.');
+      body = Buffer.from(await answer.arrayBuffer());
+      if (posters.size >= 200) posters.delete(posters.keys().next().value!);
+      posters.set(path, body);
+    }
+    res.writeHead(200, {
+      'Content-Type': path.endsWith('.png') ? 'image/png' : 'image/jpeg',
+      'Content-Length': body.length,
+      'Cache-Control': 'private, max-age=604800',
+    });
+    res.end(body);
+  });
+
   adminOnly('GET', /^\/api\/radarr\/options$/, async ({ res }) => {
     const version = await radarr.test();
     sendJson(res, 200, { version, ...(await radarr.options()) });
@@ -299,7 +324,10 @@ export async function createApp(
       enabled: true,
       problem,
       requests: rows.map((r) => ({
-        tmdbId: r.tmdb_id, title: r.title, year: r.year, poster: r.poster, requestedAt: r.requested_at, language: r.language,
+        tmdbId: r.tmdb_id, title: r.title, year: r.year,
+        // Requests saved by an earlier version hold the address on TMDB's server.
+        poster: r.poster?.startsWith('/api/') ? r.poster : proxiedPoster(r.poster ?? undefined),
+        requestedAt: r.requested_at, language: r.language,
         by: r.by, itemId: r.item_id,
         progress: r.item_id ? { state: 'ready' } : (progress.get(r.tmdb_id) ?? (problem ? null : { state: 'removed' })),
       })),
@@ -320,7 +348,7 @@ export async function createApp(
     ).run(
       tmdbId as number, String(title ?? '').slice(0, 200) || `#${tmdbId}`,
       Number.isInteger(year) ? (year as number) : null,
-      typeof poster === 'string' && /^https?:\/\//.test(poster) ? poster.slice(0, 500) : null,
+      typeof poster === 'string' && /^\/api\/radarr\/poster\?p=%2F[\w.-]+$/.test(poster) ? poster : null,
       user.id, Date.now(), wanted ?? null,
     );
     void watchRadarr();

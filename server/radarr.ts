@@ -42,6 +42,14 @@ export interface Progress {
   message?: string;
 }
 
+/** Posters come from TMDB's image server; the browser gets them through this server instead. */
+export function proxiedPoster(remote: string | undefined): string | null {
+  const match = /^https:\/\/image\.tmdb\.org\/t\/p\/[\w]+(\/[\w.-]+\.(?:jpg|png))$/.exec(remote ?? '');
+  return match ? `/api/radarr/poster?p=${encodeURIComponent(match[1]!)}` : null;
+}
+
+export const POSTER_PATH = /^\/[\w.-]+\.(?:jpg|png)$/;
+
 export const radarrConfigured = (config: Config) => Boolean(config.radarrUrl && config.radarrKey);
 
 /** A small client for Radarr's v3 API. */
@@ -92,7 +100,7 @@ export class Radarr {
         title: m.title!,
         year: m.year || null,
         overview: m.overview ?? null,
-        poster: m.images?.find((i) => i.coverType === 'poster')?.remoteUrl ?? null,
+        poster: proxiedPoster(m.images?.find((i) => i.coverType === 'poster')?.remoteUrl),
         requested: Boolean(m.id),
         downloaded: Boolean(m.hasFile),
       }));
