@@ -1,0 +1,186 @@
+import type { Config } from './config.ts';
+import { HttpError } from './http.ts';
+
+export interface RadarrMovie {
+  tmdbId: number;
+  title: string;
+  year: number | null;
+  overview: string | null;
+  poster: string | null;
+  /** Radarr knows the movie (it was added before). */
+  requested: boolean;
+  /** The file has been downloaded. */
+  downloaded: boolean;
+}
+
+interface RadarrApiMovie {
+  id?: number;
+  tmdbId?: number;
+  title?: string;
+  year?: number;
+  overview?: string;
+  images?: { coverType?: string; remoteUrl?: string; url?: string }[];
+  hasFile?: boolean;
+  monitored?: boolean;
+}
+
+interface QueueRecord {
+  movieId?: number;
+  size?: number;
+  sizeleft?: number;
+  timeleft?: string;
+  errorMessage?: string;
+  trackedDownloadStatus?: string;
+  statusMessages?: { messages?: string[] }[];
+}
+
+/** searching: Radarr is looking for a release. */
+export interface Progress {
+  state: 'searching' | 'downloading' | 'downloaded' | 'problem';
+  percent?: number;
+  timeLeft?: string;
+  message?: string;
+}
+
+export const radarrConfigured = (config: Config) => Boolean(config.radarrUrl && config.radarrKey);
+
+/** A small client for Radarr's v3 API. */
+export class Radarr {
+  #config: Config;
+  #request: typeof fetch;
+
+  constructor(config: Config, request: typeof fetch = fetch) {
+    this.#config = config;
+    this.#request = request;
+  }
+
+  async #call<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+    if (!radarrConfigured(this.#config)) throw new HttpError(400, 'Radarr is not set up. Ask an administrator.');
+    const base = this.#config.radarrUrl.replace(/\/+$/, '');
+    let response: Response;
+    try {
+      response = await this.#request(`${base}/api/v3${path}`, {
+        method: init.method ?? 'GET',
+        headers: {
+          'X-Api-Key': this.#config.radarrKey,
+          ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new HttpError(502, 'Radarr cannot be reached.');
+    }
+    if (response.status === 401) throw new HttpError(502, 'Radarr rejected the API key.');
+    if (!response.ok) throw new HttpError(502, `Radarr answered with an error (${response.status}).`);
+    return (await response.json().catch(() => null)) as T;
+  }
+
+  /** Checks the address and key; resolves to Radarr's version. */
+  async test(): Promise<string> {
+    const status = await this.#call<{ version?: string }>('/system/status');
+    return status?.version ?? '';
+  }
+
+  async lookup(text: string): Promise<RadarrMovie[]> {
+    const found = await this.#call<RadarrApiMovie[]>(`/movie/lookup?term=${encodeURIComponent(text)}`);
+    return (Array.isArray(found) ? found : [])
+      .filter((m) => m.tmdbId && m.title)
+      .slice(0, 24)
+      .map((m) => ({
+        tmdbId: m.tmdbId!,
+        title: m.title!,
+        year: m.year || null,
+        overview: m.overview ?? null,
+        poster: m.images?.find((i) => i.coverType === 'poster')?.remoteUrl ?? null,
+        requested: Boolean(m.id),
+        downloaded: Boolean(m.hasFile),
+      }));
+  }
+
+  /** Adds the movie to Radarr and tells it to look for a download right away. */
+  async add(tmdbId: number, language?: string): Promise<void> {
+    const found = await this.#call<RadarrApiMovie[]>(`/movie/lookup?term=${encodeURIComponent(`tmdb:${tmdbId}`)}`);
+    const movie = Array.isArray(found) ? found.find((m) => m.tmdbId === tmdbId) : undefined;
+    if (!movie) throw new HttpError(404, 'Radarr does not know that movie.');
+    if (movie.id) return; // already requested
+    const { profiles, folders } = await this.options();
+    const rootFolderPath = this.#config.radarrRootFolder || folders[0]?.path;
+    const qualityProfileId =
+      (language ? this.#config.radarrLanguages[language] : undefined) || this.#config.radarrProfileId || profiles[0]?.id;
+    if (!rootFolderPath || qualityProfileId === undefined) {
+      throw new HttpError(502, 'Radarr has no root folder or quality profile set up.');
+    }
+    await this.#call('/movie', {
+      method: 'POST',
+      body: {
+        ...movie, rootFolderPath, qualityProfileId, monitored: true,
+        minimumAvailability: this.#config.radarrAvailability,
+        addOptions: { searchForMovie: true } },
+    });
+  }
+
+  /**
+   * Caps the size Radarr accepts for every quality, and makes it prefer the cap over larger files.
+   * Radarr measures size in megabytes per minute of film, so an average two-hour film is assumed.
+   */
+  async limitSize(gb: number): Promise<void> {
+    if (gb <= 0) return;
+    const perMinute = Math.max(1, Math.floor((gb * 1000) / 120));
+    const definitions = await this.#call<
+      { id: number; minSize?: number; maxSize?: number | null; preferredSize?: number | null }[]
+    >('/qualitydefinition');
+    const changed = (definitions ?? [])
+      .filter((d) => !d.maxSize || d.maxSize > perMinute)
+      .map((d) => ({
+        ...d,
+        maxSize: Math.max(perMinute, (d.minSize ?? 0) + 1),
+        preferredSize: Math.max(Math.min(d.preferredSize || perMinute, perMinute) , (d.minSize ?? 0) + 1),
+      }));
+    if (changed.length) await this.#call('/qualitydefinition/update', { method: 'PUT', body: changed });
+  }
+
+  /** What an administrator can choose between. */
+  async options(): Promise<{ profiles: { id: number; name: string }[]; folders: { path: string }[] }> {
+    const [profiles, folders] = await Promise.all([
+      this.#call<{ id: number; name: string }[]>('/qualityprofile'),
+      this.#call<{ path: string }[]>('/rootfolder'),
+    ]);
+    return {
+      profiles: (profiles ?? []).map(({ id, name }) => ({ id, name })),
+      folders: (folders ?? []).map(({ path }) => ({ path })),
+    };
+  }
+
+  /** Where each requested movie stands in Radarr, by TMDB number. */
+  async progress(): Promise<Map<number, Progress>> {
+    const [movies, queue] = await Promise.all([
+      this.#call<RadarrApiMovie[]>('/movie'),
+      this.#call<{ records?: QueueRecord[] }>('/queue?page=1&pageSize=200'),
+    ]);
+    const queued = new Map<number, QueueRecord>();
+    for (const record of queue?.records ?? []) if (record.movieId) queued.set(record.movieId, record);
+    const result = new Map<number, Progress>();
+    for (const movie of Array.isArray(movies) ? movies : []) {
+      if (!movie.tmdbId) continue;
+      const job = movie.id ? queued.get(movie.id) : undefined;
+      if (movie.hasFile) result.set(movie.tmdbId, { state: 'downloaded' });
+      else if (job) {
+        const failed = job.trackedDownloadStatus === 'warning' || job.trackedDownloadStatus === 'error';
+        result.set(movie.tmdbId, {
+          state: failed ? 'problem' : 'downloading',
+          percent: job.size ? Math.round((1 - (job.sizeleft ?? 0) / job.size) * 100) : 0,
+          timeLeft: job.timeleft,
+          message: failed ? (job.statusMessages?.[0]?.messages?.[0] ?? job.errorMessage ?? 'Radarr reports a problem.') : undefined,
+        });
+      } else result.set(movie.tmdbId, { state: 'searching' });
+    }
+    return result;
+  }
+
+  /** How many movies Radarr has finished downloading. */
+  async downloaded(): Promise<number> {
+    const all = await this.#call<RadarrApiMovie[]>('/movie');
+    return (Array.isArray(all) ? all : []).filter((m) => m.hasFile).length;
+  }
+}

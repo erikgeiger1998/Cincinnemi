@@ -1,6 +1,7 @@
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { HttpError } from './http.ts';
+import { LANGUAGE_CODES } from './languages.ts';
 
 /**
  * Settings an administrator can change in the app. A saved value wins over the
@@ -9,6 +10,15 @@ import { HttpError } from './http.ts';
 const FIELDS = {
   tmdbKey: (v: unknown) => typeof v === 'string' && /^[\w.-]{0,600}$/.test(v),
   opensubtitlesKey: (v: unknown) => typeof v === 'string' && /^[\w.-]{0,200}$/.test(v),
+  radarrUrl: (v: unknown) => typeof v === 'string' && (v === '' || /^https?:\/\/[^\s]{1,300}$/.test(v)),
+  radarrKey: (v: unknown) => typeof v === 'string' && /^[\w.-]{0,200}$/.test(v),
+  radarrProfileId: (v: unknown) => isWhole(v, 0, 100_000),
+  radarrRootFolder: (v: unknown) => typeof v === 'string' && v.length <= 500,
+  radarrLanguages: (v: unknown) =>
+    typeof v === 'object' && v !== null && !Array.isArray(v) &&
+    Object.entries(v).every(([code, id]) => LANGUAGE_CODES.includes(code) && isWhole(id, 1, 100_000)),
+  radarrMaxGb: (v: unknown) => isWhole(v, 0, 500),
+  radarrAvailability: (v: unknown) => v === 'announced' || v === 'inCinemas' || v === 'released',
   tmdbLanguage: (v: unknown) => typeof v === 'string' && /^[a-z]{2}(-[A-Z]{2})?$/.test(v),
   subtitleEncoding: (v: unknown) => typeof v === 'string' && isEncoding(v),
   maxTranscodes: (v: unknown) => isWhole(v, 1, 32),
@@ -24,6 +34,13 @@ type Field = keyof typeof FIELDS;
 const MESSAGES: Record<Field, string> = {
   tmdbKey: 'That does not look like a TMDB key.',
   opensubtitlesKey: 'That does not look like an OpenSubtitles key.',
+  radarrUrl: 'Write the Radarr address like http://localhost:7878.',
+  radarrKey: 'That does not look like a Radarr key.',
+  radarrProfileId: 'Choose one of the quality profiles from Radarr.',
+  radarrRootFolder: 'That folder is too long.',
+  radarrLanguages: 'Choose a profile for each language.',
+  radarrMaxGb: 'The largest file size must be from 0 to 500 gigabytes.',
+  radarrAvailability: 'Choose when Radarr may start looking.',
   tmdbLanguage: 'Write the language like en-US or hu-HU.',
   subtitleEncoding: 'That subtitle encoding is not known.',
   maxTranscodes: 'Video conversions must be a number from 1 to 32.',
@@ -71,6 +88,13 @@ export function updateSettings(db: Db, config: Config, patch: Record<string, unk
 export const publicSettings = (config: Config) => ({
   tmdbKeySet: Boolean(config.tmdbKey),
   opensubtitlesKeySet: Boolean(config.opensubtitlesKey),
+  radarrUrl: config.radarrUrl,
+  radarrKeySet: Boolean(config.radarrKey),
+  radarrProfileId: config.radarrProfileId,
+  radarrRootFolder: config.radarrRootFolder,
+  radarrAvailability: config.radarrAvailability,
+  radarrMaxGb: config.radarrMaxGb,
+  radarrLanguages: config.radarrLanguages,
   tmdbLanguage: config.tmdbLanguage,
   subtitleEncoding: config.subtitleEncoding,
   maxTranscodes: config.maxTranscodes,

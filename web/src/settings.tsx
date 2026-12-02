@@ -620,6 +620,82 @@ const ENCODINGS = [
   ['utf-8', 'UTF-8 only'],
 ];
 
+/** What Radarr downloads, chosen from what Radarr itself offers. */
+function RadarrChoices({ data }: { data: ServerSettings }) {
+  const { data: options, error } = useApi<{
+    version: string;
+    profiles: { id: number; name: string }[];
+    folders: { path: string }[];
+  }>('/radarr/options');
+  if (error) return <p className="error">{error}</p>;
+  if (!options) return <Spinner />;
+  return (
+    <>
+      <label>
+        {t('Quality and language profile')}
+        <select name="radarrProfileId" defaultValue={String(data.radarrProfileId)}>
+          <option value="0">{t('First profile in Radarr')}</option>
+          {options.profiles.map((profile) => (
+            <option key={profile.id} value={profile.id}>
+              {profile.name}
+            </option>
+          ))}
+        </select>
+        <small>{t('The format (such as 1080p or 4K) and the language are set by the profile. Edit profiles in Radarr.')}</small>
+      </label>
+      <fieldset className="radarr-languages">
+        <legend>{t('Languages people can choose')}</legend>
+        <small>
+          {t('Pick the Radarr profile that fetches each language (set up with custom formats in Radarr). Languages left empty are not offered.')}
+        </small>
+        {LANGUAGES.map((code) => (
+          <label key={code}>
+            {languageName(code)}
+            <select name={`radarrLang-${code}`} defaultValue={String(data.radarrLanguages[code] ?? 0)}>
+              <option value="0">{t('Not offered')}</option>
+              {options.profiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </fieldset>
+      <Field
+        label={t('Largest movie file (GB)')}
+        name="radarrMaxGb"
+        type="number"
+        min={0}
+        max={500}
+        required={false}
+        defaultValue={String(data.radarrMaxGb)}
+        hint={t('Radarr will skip larger releases and prefer files near this size, so a 20 GB copy wins over a 70 GB one. 0 keeps Radarr’s own limits. This changes the size limits in Radarr for every quality.')}
+      />
+      <label>
+        {t('Save movies in')}
+        <select name="radarrRootFolder" defaultValue={data.radarrRootFolder}>
+          <option value="">{t('First folder in Radarr')}</option>
+          {options.folders.map((folder) => (
+            <option key={folder.path} value={folder.path}>
+              {folder.path}
+            </option>
+          ))}
+        </select>
+        <small>{t('Must be inside one of your movie libraries here.')}</small>
+      </label>
+      <label>
+        {t('Start looking when a movie is')}
+        <select name="radarrAvailability" defaultValue={data.radarrAvailability}>
+          <option value="announced">{t('Announced')}</option>
+          <option value="inCinemas">{t('In cinemas')}</option>
+          <option value="released">{t('Released on disc or online')}</option>
+        </select>
+      </label>
+    </>
+  );
+}
+
 function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => void }) {
   const [problem, setProblem] = useState('');
   const encodings = ENCODINGS.some(([value]) => value === data.subtitleEncoding)
@@ -640,6 +716,22 @@ function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => 
             body: {
               tmdbKey: values.tmdbKey?.trim() || undefined,
               opensubtitlesKey: values.opensubtitlesKey?.trim() || undefined,
+              radarrUrl: values.radarrUrl?.trim() ?? '',
+              radarrKey: values.radarrKey?.trim() || undefined,
+              ...(data.radarrKeySet || values.radarrKey?.trim()
+                ? {
+                    radarrProfileId: Number(values.radarrProfileId || 0),
+                    radarrRootFolder: values.radarrRootFolder ?? '',
+                    radarrAvailability: values.radarrAvailability,
+                    radarrMaxGb: Number(values.radarrMaxGb || 0),
+                    radarrLanguages: Object.fromEntries(
+                      LANGUAGES.filter((code) => Number(values[`radarrLang-${code}`])).map((code) => [
+                        code,
+                        Number(values[`radarrLang-${code}`]),
+                      ]),
+                    ),
+                  }
+                : {}),
               tmdbLanguage: values.tmdbLanguage?.trim(),
               subtitleEncoding: values.subtitleEncoding,
               maxTranscodes: Number(values.maxTranscodes),
@@ -673,6 +765,26 @@ function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => 
           placeholder={t(data.opensubtitlesKeySet ? 'A key is saved' : 'No key saved')}
           hint={t('For downloading subtitles, from opensubtitles.com. Leave empty to keep the saved key.')}
         />
+        <Field
+          label={t('Radarr address')}
+          name="radarrUrl"
+          type="url"
+          required={false}
+          defaultValue={data.radarrUrl}
+          placeholder="http://localhost:7878"
+          hint={t('Lets people request movies from the search bar. Leave empty to turn it off.')}
+        />
+        <Field
+          key={`radarr-${data.radarrKeySet}`}
+          label={t('Radarr API key')}
+          name="radarrKey"
+          type="password"
+          autoComplete="off"
+          required={false}
+          placeholder={t(data.radarrKeySet ? 'A key is saved' : 'No key saved')}
+          hint={t('From Radarr under Settings, General. Leave empty to keep the saved key. Radarr must save movies into one of your movie libraries.')}
+        />
+        {data.radarrKeySet && data.radarrUrl && <RadarrChoices data={data} />}
         <Field
           label={t('Description language')}
           name="tmdbLanguage"

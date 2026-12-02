@@ -14,6 +14,18 @@ export interface Config {
   secureCookies: 'auto' | 'always' | 'never';
   tmdbKey: string;
   tmdbLanguage: string;
+  /** Radarr's address and API key, for requesting movies from the search bar. */
+  radarrUrl: string;
+  radarrKey: string;
+  /** 0 means the first quality profile Radarr lists. */
+  radarrProfileId: number;
+  /** Empty means Radarr's first root folder. */
+  radarrRootFolder: string;
+  /** Largest movie file Radarr may take, in gigabytes. 0 leaves Radarr's own limits. */
+  radarrMaxGb: number;
+  /** Language code to the Radarr quality profile that fetches that language. */
+  radarrLanguages: Record<string, number>;
+  radarrAvailability: 'announced' | 'inCinemas' | 'released';
   subtitleEncoding: string;
   /** Replaces the application key built into server/opensubtitles.ts. For developers. */
   opensubtitlesKey: string;
@@ -88,6 +100,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     secureCookies: secure,
     tmdbKey: env.CINCINNEMI_TMDB_KEY || '',
     tmdbLanguage: env.CINCINNEMI_TMDB_LANGUAGE || 'en-US',
+    radarrUrl: env.CINCINNEMI_RADARR_URL || '',
+    radarrKey: env.CINCINNEMI_RADARR_KEY || '',
+    radarrProfileId: integer(env.CINCINNEMI_RADARR_PROFILE, 0, 0, 100_000),
+    radarrRootFolder: env.CINCINNEMI_RADARR_ROOT || '',
+    radarrAvailability: 'released',
+    radarrMaxGb: 0,
+    radarrLanguages: {},
     subtitleEncoding,
     opensubtitlesKey: env.CINCINNEMI_OPENSUBTITLES_KEY || '',
     maxTranscodes: integer(env.CINCINNEMI_MAX_TRANSCODES, 2, 1, 32),

@@ -3,6 +3,11 @@
 ## Unreleased
 
 Added
+- Radarr: searching also lists movies from Radarr. Choosing one (and a language) adds it to
+  Radarr, a Requests page follows its progress, and it joins the library when downloaded.
+  Administrators set the address, key, language profiles, folder and largest file size
+  under Settings, Server
+- A language filter on the Movies page, from the audio in each file
 - A Docker image for Intel and ARM, with a compose file, published to GitHub's registry
   with each release
 - Screenshots at the top of the README

@@ -7,6 +7,7 @@ import { HttpError, readJson, sendJson } from './http.ts';
 import { addLibrary, browseFolders, describeLibraries, listLibraries, removeLibrary } from './libraries.ts';
 import type { Library } from './library.ts';
 import type { Transcoder } from './playback.ts';
+import { Radarr, radarrConfigured } from './radarr.ts';
 import type { Router } from './router.ts';
 import type { Scanner } from './scanner.ts';
 import { publicSettings, updateSettings } from './settings.ts';
@@ -161,6 +162,9 @@ export function adminRoutes(router: Router, db: Db, config: Config, services: Se
     const hadKey = Boolean(config.tmdbKey);
     const language = config.tmdbLanguage;
     updateSettings(db, config, body);
+    if (body.radarrMaxGb !== undefined && radarrConfigured(config)) {
+      await new Radarr(config).limitSize(config.radarrMaxGb);
+    }
     reschedule();
     if (body.hwaccel !== undefined) await redetect();
     // A new key looks up what is missing; a new language replaces the descriptions.

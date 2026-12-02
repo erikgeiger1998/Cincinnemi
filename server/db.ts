@@ -189,6 +189,20 @@ export const MIGRATIONS = [
   -- A title's name in its own language, to search by. NULL until TMDB has been asked.
   ALTER TABLE items ADD COLUMN original_title TEXT;
   `,
+  `
+  -- Movies someone asked Radarr for, so their progress can be followed.
+  CREATE TABLE radarr_requests (
+    tmdb_id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    year INTEGER,
+    poster TEXT,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    requested_at INTEGER NOT NULL
+  );
+  `,
+  `
+  ALTER TABLE radarr_requests ADD COLUMN language TEXT;
+  `,
 ];
 
 export function openDatabase(dataDir: string): Db {

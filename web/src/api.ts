@@ -55,6 +55,13 @@ export interface Folders {
 export interface ServerSettings {
   tmdbKeySet: boolean;
   opensubtitlesKeySet: boolean;
+  radarrUrl: string;
+  radarrKeySet: boolean;
+  radarrProfileId: number;
+  radarrRootFolder: string;
+  radarrLanguages: Record<string, number>;
+  radarrMaxGb: number;
+  radarrAvailability: 'announced' | 'inCinemas' | 'released';
   tmdbLanguage: string;
   subtitleEncoding: string;
   maxTranscodes: number;
@@ -64,6 +71,35 @@ export interface ServerSettings {
   allowDownloads: boolean;
   previews: boolean;
   hardware: { available: boolean; message: string };
+}
+
+export interface RadarrMovie {
+  tmdbId: number;
+  title: string;
+  year: number | null;
+  overview: string | null;
+  poster: string | null;
+  requested: boolean;
+  downloaded: boolean;
+  inLibrary: boolean;
+}
+
+export interface RadarrRequest {
+  tmdbId: number;
+  title: string;
+  year: number | null;
+  poster: string | null;
+  requestedAt: number;
+  language: string | null;
+  by: string | null;
+  /** Set once the movie is in the library. */
+  itemId: number | null;
+  progress: {
+    state: 'ready' | 'searching' | 'downloading' | 'downloaded' | 'problem' | 'removed';
+    percent?: number;
+    timeLeft?: string;
+    message?: string;
+  } | null;
 }
 
 export interface DownloadInfo {
@@ -88,6 +124,7 @@ export interface Card {
   year: number | null;
   overview: string | null;
   genres: string[];
+  languages: string[];
   rating: number | null;
   duration: number | null;
   height: number | null;
@@ -110,6 +147,7 @@ export interface Card {
 
 export interface Collection {
   id: number;
+  languages: string[];
   title: string;
   overview: string | null;
   poster: string | null;

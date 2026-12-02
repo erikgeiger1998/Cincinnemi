@@ -1,5 +1,6 @@
 import type { Db } from './db.ts';
 import type { AudioTrack, SubtitleTrack } from './media.ts';
+import { languageKey } from './languages.ts';
 import { fold } from './names.ts';
 
 export interface ItemRow {
@@ -98,6 +99,8 @@ export function toCard(row: ItemRow) {
     year: row.year,
     overview: row.overview,
     genres: row.genres ? (JSON.parse(row.genres) as string[]) : [],
+    /** The languages spoken in the video, as short codes. */
+    languages: spokenLanguages(row),
     rating: row.rating,
     duration: row.duration,
     height: row.height,
@@ -120,6 +123,11 @@ export function toCard(row: ItemRow) {
     season: row.season,
     episode: row.episode,
   };
+}
+
+function spokenLanguages(row: ItemRow): string[] {
+  const codes = audioTracks(row).map((track) => languageKey(track.language)).filter((code) => code && code !== 'und');
+  return [...new Set(codes)];
 }
 
 /** Changes when the artwork file changes, so browsers can cache images safely. */
@@ -382,6 +390,7 @@ export class Library {
       year: cards[0]!.year,
       rating: Math.max(0, ...cards.map((card) => card.rating ?? 0)) || null,
       genres: [...new Set(cards.flatMap((card) => card.genres))],
+      languages: [...new Set(cards.flatMap((card) => card.languages))],
       count: cards.length,
       watched: cards.every((card) => card.watched),
       upNext: toCard(upNext),

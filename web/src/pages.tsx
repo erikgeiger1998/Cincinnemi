@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { api, type Card, type Collection, type Detail, type Home, type User } from './api.ts';
+import { api, type Card, type Collection, type Detail, type Home, type RadarrMovie, type RadarrRequest, type User } from './api.ts';
 import { Art, Facts, Hero, Icon, Link, ListButton, Notice, Row, Spinner, Tile } from './components.tsx';
-import { episodeCode, length, progressOf, timeLeft } from './format.ts';
+import { episodeCode, languageName, length, progressOf, timeLeft } from './format.ts';
 import { navigate, useApi } from './hooks.ts';
 import { language, t } from './i18n.ts';
 import { MatchForm } from './match.tsx';
@@ -48,6 +48,7 @@ function folder(collection: Collection): Card {
     year: collection.year,
     rating: collection.rating,
     genres: collection.genres,
+    languages: collection.languages,
     poster: collection.poster,
     backdrop: collection.backdrop,
     thumb: collection.thumb,
@@ -142,6 +143,7 @@ export function BrowsePage({ kind }: { kind: 'movies' | 'shows' }) {
   const titles = useApi<Card[]>(`/${kind}`);
   const { data: collections } = useApi<Collection[]>('/collections');
   const [genre, setGenre] = useState('');
+  const [spoken, setSpoken] = useState('');
   const [sort, setSort] = useState('title');
   // Films that belong together stand in their folder instead of one by one.
   const data = useMemo(() => {
@@ -157,7 +159,12 @@ export function BrowsePage({ kind }: { kind: 'movies' | 'shows' }) {
   if (!data) return error ? <Failed error={error} retry={reload} /> : <Spinner />;
 
   const genres = [...new Set(data.flatMap((card) => card.genres))].sort();
-  const items = data.filter((card) => !genre || card.genres.includes(genre));
+  const spokenLanguages = [...new Set(data.flatMap((card) => card.languages))].sort((a, b) =>
+    languageName(a).localeCompare(languageName(b)),
+  );
+  const items = data.filter(
+    (card) => (!genre || card.genres.includes(genre)) && (!spoken || card.languages.includes(spoken)),
+  );
   if (sort === 'year') items.sort((a, b) => (b.year ?? 0) - (a.year ?? 0));
   if (sort === 'rating') items.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0));
 
@@ -173,13 +180,23 @@ export function BrowsePage({ kind }: { kind: 'movies' | 'shows' }) {
             ))}
           </select>
         )}
+        {spokenLanguages.length > 1 && (
+          <select value={spoken} onChange={(e) => setSpoken(e.target.value)} aria-label={t('Language')}>
+            <option value="">{t('All languages')}</option>
+            {spokenLanguages.map((code) => (
+              <option key={code} value={code}>
+                {languageName(code)}
+              </option>
+            ))}
+          </select>
+        )}
         <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('Sort by')}>
           <option value="title">{t('A to Z')}</option>
           <option value="year">{t('Newest year')}</option>
           <option value="rating">{t('Highest rated')}</option>
         </select>
       </div>
-      {!genre && sort === 'title' && genres.length > 1 && (
+      {!genre && !spoken && sort === 'title' && genres.length > 1 && (
         <div className="categories">
           {genres
             .map((name) => ({ name, items: data.filter((card) => card.genres.includes(name)) }))
@@ -238,7 +255,133 @@ export function SearchPage({ query }: { query: string }) {
         />
       )}
       {!data ? <Spinner /> : data.length ? <Grid items={data} /> : settled && <p className="muted">{t('No matches.')}</p>}
+      <RadarrResults text={settled} />
     </main>
+  );
+}
+
+/** Movies someone asked for, and how far each has come. */
+export function RequestsPage() {
+  const { data, error, reload } = useApi<{ enabled: boolean; problem: string | null; requests: RadarrRequest[] }>(
+    '/radarr/requests',
+  );
+  useEffect(() => {
+    const timer = setInterval(reload, 10_000);
+    return () => clearInterval(timer);
+  }, [reload]);
+  if (error) return <Failed error={error} retry={reload} />;
+  if (!data) return <Spinner />;
+  const describe = (r: RadarrRequest): string => {
+    const p = r.progress;
+    if (!p) return t('Status unknown');
+    switch (p.state) {
+      case 'ready': return t('In your library');
+      case 'downloaded': return t('Downloaded, adding to your library…');
+      case 'downloading': return `${t('Downloading')} ${p.percent ?? 0}%${p.timeLeft ? ` · ${p.timeLeft}` : ''}`;
+      case 'problem': return `${t('Problem')}: ${p.message ?? ''}`;
+      case 'removed': return t('No longer in Radarr');
+      default: return t('Found. Looking for a download…');
+    }
+  };
+  return (
+    <main className="page">
+      <div className="page-head">
+        <h1>{t('Requests')}</h1>
+      </div>
+      {data.problem && <p className="error">{data.problem}</p>}
+      {data.requests.length ? (
+        <ul className="requests">
+          {data.requests.map((r) => (
+            <li key={r.tmdbId}>
+              {r.poster && <img src={r.poster} alt="" loading="lazy" />}
+              <div>
+                <b>
+                  {r.itemId ? <Link to={`/title/${r.itemId}`}>{r.title}</Link> : r.title}
+                  {r.year ? ` (${r.year})` : ''}
+                  {r.language ? ` · ${languageName(r.language)}` : ''}
+                </b>
+                <span role="status">{describe(r)}</span>
+                {r.progress?.state === 'downloading' && <progress max={100} value={r.progress.percent ?? 0} />}
+                {r.by && <small>{t('Requested by {name}', { name: r.by })}</small>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">{t('Search for a movie and choose it to request it.')}</p>
+      )}
+    </main>
+  );
+}
+
+/** Movies Radarr can fetch. Choosing one asks Radarr to download it; it joins the library once it is ready. */
+function RadarrResults({ text }: { text: string }) {
+  const { data } = useApi<{ enabled: boolean; languages: string[]; movies: RadarrMovie[] }>(
+    `/radarr/search?q=${encodeURIComponent(text)}`,
+  );
+  const [asked, setAsked] = useState<Record<number, 'busy' | 'done' | string>>({});
+  const [chosen, setChosen] = useState<Record<number, string>>({});
+  if (!data?.enabled) return null;
+  const movies = data.movies.filter((m) => !m.inLibrary);
+  if (!movies.length) return null;
+  const fetchMovie = (movie: RadarrMovie) => {
+    setAsked((now) => ({ ...now, [movie.tmdbId]: 'busy' }));
+    api('/radarr/add', {
+      body: {
+        tmdbId: movie.tmdbId, title: movie.title, year: movie.year, poster: movie.poster,
+        language: chosen[movie.tmdbId] ?? data.languages[0] ?? '',
+      },
+    }).then(
+      () => setAsked((now) => ({ ...now, [movie.tmdbId]: 'done' })),
+      (e: Error) => setAsked((now) => ({ ...now, [movie.tmdbId]: e.message })),
+    );
+  };
+  return (
+    <section className="radarr-results">
+      <h2>{t('Get more movies')}</h2>
+      <div className="grid">
+        {movies.map((movie) => {
+          const state = movie.requested ? 'done' : asked[movie.tmdbId];
+          const locked = state === 'busy' || state === 'done';
+          return (
+            <div key={movie.tmdbId} className="tile" title={movie.overview ?? movie.title}>
+              <span className="frame">{movie.poster && <img src={movie.poster} alt="" loading="lazy" />}</span>
+              <span className="tile-title">
+                {movie.title}
+                {movie.year ? ` (${movie.year})` : ''}
+              </span>
+              {data.languages.length > 0 && !locked && (
+                <select
+                  aria-label={t('Language to download')}
+                  value={chosen[movie.tmdbId] ?? data.languages[0]}
+                  onChange={(e) => setChosen((now) => ({ ...now, [movie.tmdbId]: e.target.value }))}
+                >
+                  {data.languages.map((code) => (
+                    <option key={code} value={code}>
+                      {languageName(code)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {locked ? (
+                <small role="status">
+                  {state === 'busy'
+                    ? t('Requesting…')
+                    : t(movie.downloaded ? 'Downloaded, adding soon' : 'Requested. It will appear in your library when downloaded.')}
+                </small>
+              ) : (
+                <>
+                  <button className="button" onClick={() => fetchMovie(movie)}>
+                    {t('Fetch this movie')}
+                  </button>
+                  {state && <small role="alert">{state}</small>}
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

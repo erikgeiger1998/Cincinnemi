@@ -4,7 +4,7 @@
  */
 import { api, type Card, type User } from './api.ts';
 import { Avatar } from './avatars.tsx';
-import { navigate } from './hooks.ts';
+import { navigate, useApi } from './hooks.ts';
 import { Icon } from './icons.tsx';
 import { t } from './i18n.ts';
 import { focusPage } from './tv.ts';
@@ -15,6 +15,7 @@ export function Rail({ path, user, onChange }: { path: string; user: User; onCha
     navigate(to);
     focusPage();
   };
+  const radarrOn = useApi<{ enabled: boolean }>('/radarr/requests').data?.enabled;
   const item = (to: string, icon: Parameters<typeof Icon>[0]['name'], label: string) => {
     const here = to === '/' ? path === '/' : path === to || path.startsWith(`${to}/`);
     return (
@@ -56,6 +57,7 @@ export function Rail({ path, user, onChange }: { path: string; user: User; onCha
       {item('/movies', 'film', t('Movies'))}
       {item('/shows', 'series', t('TV shows'))}
       {item('/my-list', 'heart', t('My list'))}
+      {radarrOn && item('/requests', 'film', t('Requests'))}
       <button
         className="rail-item"
         onClick={() => api<Card>('/surprise').then((card) => open(`/title/${card.id}`), () => {})}

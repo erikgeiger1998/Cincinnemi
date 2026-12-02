@@ -22,6 +22,7 @@ import { Previews, type PreviewSource } from './previews.ts';
 import {
   HLS_FILE, isQuality, planPlayback, QUALITIES, readCapabilities, Transcoder, type Playable, type Quality, type Window,
 } from './playback.ts';
+import { Radarr, radarrConfigured } from './radarr.ts';
 import { createRouter } from './router.ts';
 import { Scanner } from './scanner.ts';
 import { applyStoredSettings } from './settings.ts';
@@ -238,6 +239,92 @@ export async function createApp(
   signedIn('GET', /^\/api\/search$/, ({ res, url }, user) => {
     const text = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
     sendJson(res, 200, text ? library.search(user.id, text) : []);
+  });
+
+  // ---- Radarr: request a movie, and it appears in the library once downloaded ----
+
+  const radarr = new Radarr(config, options.fetch);
+  let seenDownloads = -1;
+  const watchRadarr = async () => {
+    if (!radarrConfigured(config)) return;
+    try {
+      const count = await radarr.downloaded();
+      if (seenDownloads >= 0 && count !== seenDownloads) void scanner.scan();
+      seenDownloads = count;
+    } catch {
+      /* Radarr may be down; try again next time. */
+    }
+  };
+  let radarrTimer: NodeJS.Timeout | undefined;
+
+  signedIn('GET', /^\/api\/radarr\/search$/, async ({ res, url }, user) => {
+    if (!radarrConfigured(config)) return sendJson(res, 200, { enabled: false, languages: [], movies: [] });
+    const text = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
+    if (!text) return sendJson(res, 200, { enabled: true, languages: Object.keys(config.radarrLanguages), movies: [] });
+    if (!searches.allow(`radarr|${user.id}`)) throw new HttpError(429, 'Too many searches. Try again in a few minutes.');
+    const have = new Set(
+      (db.prepare("SELECT tmdb_id FROM items WHERE kind = 'movie' AND tmdb_id IS NOT NULL").all() as { tmdb_id: number }[])
+        .map((r) => r.tmdb_id),
+    );
+    const movies = (await radarr.lookup(text)).map((m) => ({ ...m, inLibrary: have.has(m.tmdbId) }));
+    sendJson(res, 200, { enabled: true, languages: Object.keys(config.radarrLanguages), movies });
+  });
+
+  adminOnly('GET', /^\/api\/radarr\/options$/, async ({ res }) => {
+    const version = await radarr.test();
+    sendJson(res, 200, { version, ...(await radarr.options()) });
+  });
+
+  signedIn('GET', /^\/api\/radarr\/requests$/, async ({ res }, user) => {
+    if (!radarrConfigured(config)) return sendJson(res, 200, { enabled: false, requests: [] });
+    const rows = db
+      .prepare(
+        `SELECT r.tmdb_id, r.title, r.year, r.poster, r.requested_at, r.language, u.name AS by,
+                (SELECT id FROM items WHERE kind = 'movie' AND tmdb_id = r.tmdb_id LIMIT 1) AS item_id
+         FROM radarr_requests r LEFT JOIN users u ON u.id = r.user_id
+         WHERE (? = 1 OR r.user_id = ?) ORDER BY r.requested_at DESC LIMIT 100`,
+      )
+      .all(user.isAdmin ? 1 : 0, user.id) as {
+        tmdb_id: number; title: string; year: number | null; poster: string | null;
+        requested_at: number; language: string | null; by: string | null; item_id: number | null;
+      }[];
+    let progress = new Map<number, Awaited<ReturnType<typeof radarr.progress>> extends Map<number, infer P> ? P : never>();
+    let problem: string | null = null;
+    try {
+      progress = await radarr.progress();
+    } catch (error) {
+      problem = error instanceof HttpError ? error.message : 'Radarr cannot be reached.';
+    }
+    sendJson(res, 200, {
+      enabled: true,
+      problem,
+      requests: rows.map((r) => ({
+        tmdbId: r.tmdb_id, title: r.title, year: r.year, poster: r.poster, requestedAt: r.requested_at, language: r.language,
+        by: r.by, itemId: r.item_id,
+        progress: r.item_id ? { state: 'ready' } : (progress.get(r.tmdb_id) ?? (problem ? null : { state: 'removed' })),
+      })),
+    });
+  });
+
+  signedIn('POST', /^\/api\/radarr\/add$/, async ({ req, res }, user) => {
+    const body = await readJson(req);
+    const { tmdbId } = body;
+    const wanted = typeof body.language === 'string' && body.language in config.radarrLanguages ? body.language : undefined;
+    if (body.language !== undefined && body.language !== '' && !wanted) throw new HttpError(400, 'That language is not offered.');
+    if (!Number.isInteger(tmdbId) || (tmdbId as number) <= 0) throw new HttpError(400, 'Choose a movie.');
+    if (!searches.allow(`radarr-add|${user.id}`)) throw new HttpError(429, 'Too many requests. Try again in a few minutes.');
+    await radarr.add(tmdbId as number, wanted);
+    const { title, year, poster } = body as { title?: unknown; year?: unknown; poster?: unknown };
+    db.prepare(
+      'INSERT OR IGNORE INTO radarr_requests (tmdb_id, title, year, poster, user_id, requested_at, language) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).run(
+      tmdbId as number, String(title ?? '').slice(0, 200) || `#${tmdbId}`,
+      Number.isInteger(year) ? (year as number) : null,
+      typeof poster === 'string' && /^https?:\/\//.test(poster) ? poster.slice(0, 500) : null,
+      user.id, Date.now(), wanted ?? null,
+    );
+    void watchRadarr();
+    sendJson(res, 200, { ok: true });
   });
 
   signedIn('GET', /^\/api\/items\/(\d+)$/, ({ res, params }, user) => {
@@ -687,9 +774,13 @@ export async function createApp(
       started = true;
       void scanner.scan();
       reschedule();
+      void watchRadarr();
+      radarrTimer = setInterval(() => void watchRadarr(), 60_000);
+      radarrTimer.unref();
     },
     async close() {
       clearInterval(scanTimer);
+      clearInterval(radarrTimer);
       await transcoder.close();
       await downloads.close();
       await previews.close();
