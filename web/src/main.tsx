@@ -4,7 +4,7 @@ import { api, SIGNED_OUT, type Card, type Profile, type User } from './api.ts';
 import { Icon, Link, Notice, Spinner } from './components.tsx';
 import { navigate, useApi, useLocation } from './hooks.ts';
 import { setLanguage, t } from './i18n.ts';
-import { BrowsePage, CollectionPage, HomePage, MyListPage, RequestsPage, SearchPage, TitlePage } from './pages.tsx';
+import { BrowsePage, CollectionPage, DiscoverPage, HomePage, MyListPage, RequestsPage, SearchPage, TitlePage } from './pages.tsx';
 import { setAutoplayPreviews } from './preview.tsx';
 import { Rail } from './rail.tsx';
 import { ProfileMenu, ProfilesPage, SignInPage } from './profiles.tsx';
@@ -54,6 +54,7 @@ function Nav({ url, children }: { url: URL; children: ReactNode }) {
         {link('/movies', t('Movies'))}
         {link('/shows', t('TV shows'))}
         {link('/my-list', t('My list'))}
+        {radarrOn && link('/discover', t('Discover'))}
         {radarrOn && link('/requests', t('Requests'))}
       </div>
       <button
@@ -171,6 +172,8 @@ function App() {
         <BrowsePage key={section} kind={section} />
       ) : section === 'my-list' ? (
         <MyListPage />
+      ) : section === 'discover' ? (
+        <DiscoverPage />
       ) : section === 'requests' ? (
         <RequestsPage />
       ) : section === 'search' ? (

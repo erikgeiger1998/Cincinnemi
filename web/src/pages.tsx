@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { api, type Card, type Collection, type Detail, type Home, type RadarrMovie, type RadarrRequest, type User } from './api.ts';
 import { Art, Facts, Hero, Icon, Link, ListButton, Notice, Row, Spinner, Tile } from './components.tsx';
-import { episodeCode, languageName, length, progressOf, timeLeft } from './format.ts';
+import { episodeCode, LANGUAGES, languageName, length, progressOf, timeLeft } from './format.ts';
 import { navigate, useApi } from './hooks.ts';
 import { language, t } from './i18n.ts';
 import { MatchForm } from './match.tsx';
@@ -319,17 +319,27 @@ function RadarrResults({ text }: { text: string }) {
   const { data } = useApi<{ enabled: boolean; languages: string[]; movies: RadarrMovie[] }>(
     `/radarr/search?q=${encodeURIComponent(text)}`,
   );
-  const [asked, setAsked] = useState<Record<number, 'busy' | 'done' | string>>({});
-  const [chosen, setChosen] = useState<Record<number, string>>({});
   if (!data?.enabled) return null;
   const movies = data.movies.filter((m) => !m.inLibrary);
   if (!movies.length) return null;
+  return (
+    <section className="radarr-results">
+      <h2>{t('Get more movies')}</h2>
+      <RequestGrid movies={movies} languages={data.languages} />
+    </section>
+  );
+}
+
+/** Movies that can be requested, each with a language to choose and a button. */
+function RequestGrid({ movies, languages }: { movies: RadarrMovie[]; languages: string[] }) {
+  const [asked, setAsked] = useState<Record<number, 'busy' | 'done' | string>>({});
+  const [chosen, setChosen] = useState<Record<number, string>>({});
   const fetchMovie = (movie: RadarrMovie) => {
     setAsked((now) => ({ ...now, [movie.tmdbId]: 'busy' }));
     api('/radarr/add', {
       body: {
         tmdbId: movie.tmdbId, title: movie.title, year: movie.year, poster: movie.poster,
-        language: chosen[movie.tmdbId] ?? data.languages[0] ?? '',
+        language: chosen[movie.tmdbId] ?? languages[0] ?? '',
       },
     }).then(
       () => setAsked((now) => ({ ...now, [movie.tmdbId]: 'done' })),
@@ -337,51 +347,140 @@ function RadarrResults({ text }: { text: string }) {
     );
   };
   return (
-    <section className="radarr-results">
-      <h2>{t('Get more movies')}</h2>
-      <div className="grid">
-        {movies.map((movie) => {
-          const state = movie.requested ? 'done' : asked[movie.tmdbId];
-          const locked = state === 'busy' || state === 'done';
-          return (
-            <div key={movie.tmdbId} className="tile" title={movie.overview ?? movie.title}>
-              <span className="frame">{movie.poster && <img src={movie.poster} alt="" loading="lazy" />}</span>
-              <span className="tile-title">
-                {movie.title}
-                {movie.year ? ` (${movie.year})` : ''}
-              </span>
-              {data.languages.length > 0 && !locked && (
-                <select
-                  aria-label={t('Language to download')}
-                  value={chosen[movie.tmdbId] ?? data.languages[0]}
-                  onChange={(e) => setChosen((now) => ({ ...now, [movie.tmdbId]: e.target.value }))}
-                >
-                  {data.languages.map((code) => (
-                    <option key={code} value={code}>
-                      {languageName(code)}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {locked ? (
-                <small role="status">
-                  {state === 'busy'
-                    ? t('Requesting…')
-                    : t(movie.downloaded ? 'Downloaded, adding soon' : 'Requested. It will appear in your library when downloaded.')}
-                </small>
-              ) : (
-                <>
-                  <button className="button" onClick={() => fetchMovie(movie)}>
-                    {t('Fetch this movie')}
-                  </button>
-                  {state && <small role="alert">{state}</small>}
-                </>
-              )}
-            </div>
-          );
-        })}
+    <div className="grid">
+      {movies.map((movie) => {
+        const state = movie.requested ? 'done' : asked[movie.tmdbId];
+        const locked = state === 'busy' || state === 'done';
+        return (
+          <div key={movie.tmdbId} className="tile" title={movie.overview ?? movie.title}>
+            <span className="frame">{movie.poster && <img src={movie.poster} alt="" loading="lazy" />}</span>
+            <span className="tile-title">
+              {movie.title}
+              {movie.year ? ` (${movie.year})` : ''}
+            </span>
+            {languages.length > 0 && !locked && (
+              <select
+                aria-label={t('Language to download')}
+                value={chosen[movie.tmdbId] ?? languages[0]}
+                onChange={(e) => setChosen((now) => ({ ...now, [movie.tmdbId]: e.target.value }))}
+              >
+                {languages.map((code) => (
+                  <option key={code} value={code}>
+                    {languageName(code)}
+                  </option>
+                ))}
+              </select>
+            )}
+            {locked ? (
+              <small role="status">
+                {state === 'busy'
+                  ? t('Requesting…')
+                  : t(movie.downloaded ? 'Downloaded, adding soon' : 'Requested. It will appear in your library when downloaded.')}
+              </small>
+            ) : (
+              <>
+                <button className="button" onClick={() => fetchMovie(movie)}>
+                  {t('Fetch this movie')}
+                </button>
+                {state && <small role="alert">{state}</small>}
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const BROWSES: [string, string][] = [
+  ['recommended', 'Recommended for you'],
+  ['trending', 'Trending'],
+  ['new', 'New releases'],
+  ['popular', 'Most popular'],
+  ['rating', 'Highest rated'],
+];
+
+/** Finds movies to request: recommended, new, or filtered by genre, year and original language. */
+export function DiscoverPage() {
+  const [browse, setBrowse] = useState('recommended');
+  const [genre, setGenre] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [original, setOriginal] = useState('');
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState<RadarrMovie[]>([]);
+  const query = new URLSearchParams({ browse, genre, from, to, original, page: String(page) });
+  for (const [key, value] of [...query]) if (!value) query.delete(key);
+  const { data, error, reload } = useApi<{
+    genres: { id: number; name: string }[];
+    languages: string[];
+    movies: RadarrMovie[];
+  }>(`/discover?${query}`);
+  // Changing a filter starts the list again from the first page.
+  const change = (set: (value: string) => void) => (e: { target: { value: string } }) => {
+    set(e.target.value);
+    setPage(1);
+    setPages([]);
+  };
+  const shown = [...pages, ...(data?.movies ?? [])].filter((m, i, all) => all.findIndex((o) => o.tmdbId === m.tmdbId) === i);
+  const year = new Date().getFullYear();
+  return (
+    <main className="page">
+      <div className="page-head">
+        <h1>{t('Discover')}</h1>
+        <select value={browse} onChange={change(setBrowse)} aria-label={t('Show')}>
+          {BROWSES.map(([value, label]) => (
+            <option key={value} value={value}>
+              {t(label)}
+            </option>
+          ))}
+        </select>
+        <select value={genre} onChange={change(setGenre)} aria-label={t('Genre')}>
+          <option value="">{t('All genres')}</option>
+          {data?.genres.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+            </option>
+          ))}
+        </select>
+        <select value={original} onChange={change(setOriginal)} aria-label={t('Original language')}>
+          <option value="">{t('Any original language')}</option>
+          {LANGUAGES.map((code) => (
+            <option key={code} value={code}>
+              {languageName(code)}
+            </option>
+          ))}
+        </select>
+        <input className="year" type="number" min={1888} max={year + 2} placeholder={t('From year')} aria-label={t('From year')}
+          value={from} onChange={change(setFrom)} />
+        <input className="year" type="number" min={1888} max={year + 2} placeholder={t('To year')} aria-label={t('To year')}
+          value={to} onChange={change(setTo)} />
       </div>
-    </section>
+      {error ? (
+        <Failed error={error} retry={reload} />
+      ) : !data && !shown.length ? (
+        <Spinner />
+      ) : shown.length ? (
+        <>
+          <section className="radarr-results">
+            <RequestGrid movies={shown} languages={data?.languages ?? []} />
+          </section>
+          {data && data.movies.length > 0 && browse !== 'recommended' && (
+            <button
+              className="button"
+              onClick={() => {
+                setPages(shown);
+                setPage(page + 1);
+              }}
+            >
+              {t('Show more')}
+            </button>
+          )}
+        </>
+      ) : (
+        <p className="muted">{t('No matches.')}</p>
+      )}
+    </main>
   );
 }
 

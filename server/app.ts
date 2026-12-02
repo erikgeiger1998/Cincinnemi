@@ -22,6 +22,7 @@ import { Previews, type PreviewSource } from './previews.ts';
 import {
   HLS_FILE, isQuality, planPlayback, QUALITIES, readCapabilities, Transcoder, type Playable, type Quality, type Window,
 } from './playback.ts';
+import { BROWSES, Discover, type Browse } from './discover.ts';
 import { POSTER_PATH, proxiedPoster, Radarr, radarrConfigured } from './radarr.ts';
 import { createRouter } from './router.ts';
 import { Scanner } from './scanner.ts';
@@ -268,6 +269,31 @@ export async function createApp(
     );
     const movies = (await radarr.lookup(text)).map((m) => ({ ...m, inLibrary: have.has(m.tmdbId) }));
     sendJson(res, 200, { enabled: true, languages: Object.keys(config.radarrLanguages), movies });
+  });
+
+  const discover = new Discover(db, config, options.fetch);
+  const discovering = new RateLimiter(120, 10 * 60_000);
+  let genreList: { id: number; name: string }[] | undefined;
+
+  signedIn('GET', /^\/api\/discover$/, async ({ res, url }, user) => {
+    if (!radarrConfigured(config)) throw new HttpError(400, 'Radarr is not set up. Ask an administrator.');
+    if (!discovering.allow(`discover|${user.id}`)) throw new HttpError(429, 'Too many searches. Try again in a few minutes.');
+    const number = (name: string, min: number, max: number) => {
+      const value = Number(url.searchParams.get(name));
+      return Number.isInteger(value) && value >= min && value <= max ? value : undefined;
+    };
+    const browse = url.searchParams.get('browse') as Browse;
+    const original = url.searchParams.get('original') ?? '';
+    genreList ??= await discover.genres();
+    const movies = await discover.find(user.id, {
+      browse: BROWSES.includes(browse) ? browse : 'recommended',
+      genre: number('genre', 1, 100_000),
+      yearFrom: number('from', 1888, 2100),
+      yearTo: number('to', 1888, 2100),
+      original: LANGUAGE_CODES.includes(original) ? original : undefined,
+      page: number('page', 1, 20) ?? 1,
+    });
+    sendJson(res, 200, { genres: genreList, languages: Object.keys(config.radarrLanguages), movies });
   });
 
   const posters = new Map<string, Buffer>();
