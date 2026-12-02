@@ -7,6 +7,7 @@ import { Avatar } from './avatars.tsx';
 import { navigate, useApi } from './hooks.ts';
 import { Icon } from './icons.tsx';
 import { t } from './i18n.ts';
+import { inStoreApp } from './store.ts';
 import { focusPage } from './tv.ts';
 
 export function Rail({ path, user, onChange }: { path: string; user: User; onChange: () => void }) {
@@ -15,7 +16,7 @@ export function Rail({ path, user, onChange }: { path: string; user: User; onCha
     navigate(to);
     focusPage();
   };
-  const radarrOn = useApi<{ enabled: boolean }>('/radarr/requests').data?.enabled;
+  const radarrOn = useApi<{ enabled: boolean }>('/radarr/requests').data?.enabled && !inStoreApp();
   const item = (to: string, icon: Parameters<typeof Icon>[0]['name'], label: string) => {
     const here = to === '/' ? path === '/' : path === to || path.startsWith(`${to}/`);
     return (

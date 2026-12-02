@@ -6,7 +6,7 @@ A self-hosted media server for your own movies and TV shows. It runs on your har
 reads your video folders and gives everyone in your home a modern streaming interface in
 the browser, and in apps for phones, tablets and televisions.
 
-Current version: 0.5.0. The project is young, so please report problems you find.
+Current version: 0.6.0. The project is young, so please report problems you find.
 
 <p align="center">
   <img src="website/public/assets/img/shots/d-home.jpg" alt="The Cincinnemi home page in a browser, with a featured film and rows of films" width="880" />
@@ -328,7 +328,7 @@ ares-package apps/webos -o apps/dist
 ```
 
 ```bash
-ares-install --device <tv-name> apps/dist/org.cincinnemi.tv_0.5.0_all.ipk
+ares-install --device <tv-name> apps/dist/org.cincinnemi.tv_0.6.0_all.ipk
 ```
 
 LG ends developer sessions after a while and then removes such apps. Extend the session

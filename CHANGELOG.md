@@ -9,6 +9,7 @@ Added
   under Settings, Server
 - A Discover page: recommended, trending, new, popular and top-rated movies from TMDB, filtered
   by genre, year and original language, each with a button to request it from Radarr
+- The store apps (phone, Android TV and LG) leave out requesting films; use a web browser
 - A language filter on the Movies page, from the audio in each file
 - A Docker image for Intel and ARM, with a compose file, published to GitHub's registry
   with each release

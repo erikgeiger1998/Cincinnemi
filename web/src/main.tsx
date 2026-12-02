@@ -9,6 +9,7 @@ import { setAutoplayPreviews } from './preview.tsx';
 import { Rail } from './rail.tsx';
 import { ProfileMenu, ProfilesPage, SignInPage } from './profiles.tsx';
 import { SettingsPage } from './settings.tsx';
+import { inStoreApp } from './store.ts';
 import './styles.css';
 import { enableTelevision, isTelevision, onTelevision } from './tv.ts';
 
@@ -34,7 +35,7 @@ function Nav({ url, children }: { url: URL; children: ReactNode }) {
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
-  const radarrOn = useApi<{ enabled: boolean }>('/radarr/requests').data?.enabled;
+  const radarrOn = useApi<{ enabled: boolean }>('/radarr/requests').data?.enabled && !inStoreApp();
   const link = (to: string, label: string) => (
     <Link to={to} aria-current={path === to ? 'page' : undefined}>
       {label}
@@ -172,9 +173,9 @@ function App() {
         <BrowsePage key={section} kind={section} />
       ) : section === 'my-list' ? (
         <MyListPage />
-      ) : section === 'discover' ? (
+      ) : section === 'discover' && !inStoreApp() ? (
         <DiscoverPage />
-      ) : section === 'requests' ? (
+      ) : section === 'requests' && !inStoreApp() ? (
         <RequestsPage />
       ) : section === 'search' ? (
         <SearchPage query={url.searchParams.get('q') ?? ''} />
@@ -200,6 +201,7 @@ function App() {
 
 if (isTelevision()) enableTelevision();
 
+inStoreApp();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />

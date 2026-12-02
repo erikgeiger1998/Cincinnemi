@@ -241,6 +241,14 @@ Support: https://<your-site>/support.html     Privacy: https://<your-site>/priva
 - Keep an eye on the support address and the store reviews; answer politely and quickly.
 - The demo server can stay as it is for later updates, or be switched off between them.
 
+## What the store apps leave out
+
+The apps for Google Play, Apple and LG cannot request films. The phone and Android TV app has
+no code for it, and the LG app opens the server with `store=1`, which leaves out Discover,
+Requests, the Radarr search and the Radarr settings. Requests are made in a web browser. Keep
+it that way: a feature that reviewers cannot see can get an app and its developer account
+removed.
+
 ## 7. LG Content Store (optional)
 
 LG televisions can also get the app from the LG Content Store instead of a developer-mode

@@ -9,6 +9,7 @@ import { LANGUAGES, languageName } from './format.ts';
 import { navigate, useApi } from './hooks.ts';
 import { INTERFACE_LANGUAGES, t } from './i18n.ts';
 import { MatchForm } from './match.tsx';
+import { inStoreApp } from './store.ts';
 import { captionStyle, COLORS, HEIGHTS, SIZES } from './subtitleLook.ts';
 import { onTelevision } from './tv.ts';
 import { ConfirmButton, Field, Form } from './ui.tsx';
@@ -716,22 +717,26 @@ function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => 
             body: {
               tmdbKey: values.tmdbKey?.trim() || undefined,
               opensubtitlesKey: values.opensubtitlesKey?.trim() || undefined,
-              radarrUrl: values.radarrUrl?.trim() ?? '',
-              radarrKey: values.radarrKey?.trim() || undefined,
-              ...(data.radarrKeySet || values.radarrKey?.trim()
-                ? {
-                    radarrProfileId: Number(values.radarrProfileId || 0),
-                    radarrRootFolder: values.radarrRootFolder ?? '',
-                    radarrAvailability: values.radarrAvailability,
-                    radarrMaxGb: Number(values.radarrMaxGb || 0),
-                    radarrLanguages: Object.fromEntries(
-                      LANGUAGES.filter((code) => Number(values[`radarrLang-${code}`])).map((code) => [
-                        code,
-                        Number(values[`radarrLang-${code}`]),
-                      ]),
-                    ),
-                  }
-                : {}),
+              ...(inStoreApp()
+                ? {}
+                : {
+                  radarrUrl: values.radarrUrl?.trim() ?? '',
+                  radarrKey: values.radarrKey?.trim() || undefined,
+                  ...(data.radarrKeySet || values.radarrKey?.trim()
+                    ? {
+                        radarrProfileId: Number(values.radarrProfileId || 0),
+                        radarrRootFolder: values.radarrRootFolder ?? '',
+                        radarrAvailability: values.radarrAvailability,
+                        radarrMaxGb: Number(values.radarrMaxGb || 0),
+                        radarrLanguages: Object.fromEntries(
+                          LANGUAGES.filter((code) => Number(values[`radarrLang-${code}`])).map((code) => [
+                            code,
+                            Number(values[`radarrLang-${code}`]),
+                          ]),
+                        ),
+                      }
+                    : {}),
+                  }),
               tmdbLanguage: values.tmdbLanguage?.trim(),
               subtitleEncoding: values.subtitleEncoding,
               maxTranscodes: Number(values.maxTranscodes),
@@ -765,26 +770,30 @@ function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => 
           placeholder={t(data.opensubtitlesKeySet ? 'A key is saved' : 'No key saved')}
           hint={t('For downloading subtitles, from opensubtitles.com. Leave empty to keep the saved key.')}
         />
-        <Field
-          label={t('Radarr address')}
-          name="radarrUrl"
-          type="url"
-          required={false}
-          defaultValue={data.radarrUrl}
-          placeholder="http://localhost:7878"
-          hint={t('Lets people request movies from the search bar. Leave empty to turn it off.')}
-        />
-        <Field
-          key={`radarr-${data.radarrKeySet}`}
-          label={t('Radarr API key')}
-          name="radarrKey"
-          type="password"
-          autoComplete="off"
-          required={false}
-          placeholder={t(data.radarrKeySet ? 'A key is saved' : 'No key saved')}
-          hint={t('From Radarr under Settings, General. Leave empty to keep the saved key. Radarr must save movies into one of your movie libraries.')}
-        />
-        {data.radarrKeySet && data.radarrUrl && <RadarrChoices data={data} />}
+        {!inStoreApp() && (
+          <>
+            <Field
+              label={t('Radarr address')}
+              name="radarrUrl"
+              type="url"
+              required={false}
+              defaultValue={data.radarrUrl}
+              placeholder="http://localhost:7878"
+              hint={t('Lets people request movies from the search bar. Leave empty to turn it off.')}
+            />
+            <Field
+              key={`radarr-${data.radarrKeySet}`}
+              label={t('Radarr API key')}
+              name="radarrKey"
+              type="password"
+              autoComplete="off"
+              required={false}
+              placeholder={t(data.radarrKeySet ? 'A key is saved' : 'No key saved')}
+              hint={t('From Radarr under Settings, General. Leave empty to keep the saved key. Radarr must save movies into one of your movie libraries.')}
+            />
+            {data.radarrKeySet && data.radarrUrl && <RadarrChoices data={data} />}
+          </>
+        )}
         <Field
           label={t('Description language')}
           name="tmdbLanguage"

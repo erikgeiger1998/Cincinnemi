@@ -8,6 +8,7 @@ import { MatchForm } from './match.tsx';
 import { ConfirmButton } from './ui.tsx';
 import { DownloadButton, TitleHeading, TrailerButton } from './media.tsx';
 import { useBackdropPreview } from './preview.tsx';
+import { inStoreApp } from './store.ts';
 import { onTelevision } from './tv.ts';
 
 function Failed({ error, retry }: { error: string; retry: () => void }) {
@@ -256,7 +257,7 @@ export function SearchPage({ query }: { query: string }) {
         />
       )}
       {!data ? <Spinner /> : data.length ? <Grid items={data} /> : settled && <p className="muted">{t('No matches.')}</p>}
-      <RadarrResults text={settled} />
+      {!inStoreApp() && <RadarrResults text={settled} />}
     </main>
   );
 }

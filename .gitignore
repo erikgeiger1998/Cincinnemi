@@ -15,5 +15,8 @@ desktop/windows/stage/
 desktop/windows/cache/
 desktop/windows/out/
 
+# Personal builds that can request films; never uploaded
+/radarr/
+
 # Generated store images (large)
 store-assets/
