@@ -171,9 +171,14 @@ const inPage = (element: HTMLElement) => !element.closest('.rail');
 /** Selects the first thing on the page, waiting a moment for it to load. */
 export function focusPage(tries = 20): void {
   setTimeout(() => {
-    const first = document.querySelector<HTMLElement>(
-      '.with-rail .tv-search, .with-rail .button.primary, .with-rail .tile, .with-rail .tabs a, .with-rail .tabs button',
-    );
+    const first =
+      document.querySelector<HTMLElement>(
+        '.with-rail .tv-search, .with-rail .button.primary, .with-rail .tile, .with-rail .tabs a, .with-rail .tabs button',
+      ) ??
+      // Pages of plain controls, such as Discover and Requests: their first one.
+      document.querySelector<HTMLElement>(
+        '.with-rail main select, .with-rail main button:not([disabled]), .with-rail main input:not([disabled]), .with-rail main a[href]',
+      );
     if (first) focus(first);
     else if (tries > 0) focusPage(tries - 1);
   }, 150);

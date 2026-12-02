@@ -542,3 +542,8 @@ html.tv { font-size: clamp(18px, 1.5vw, 40px); }
 .page-head input.year { width: 110px; }
 .radarr-results + .more { height: 1px; }
 .request-actions { display: flex; gap: 8px; margin-top: 4px; }
+
+/* On a television, the controls of a movie to request show which one is selected. */
+.tv .radarr-results .tile:focus-within .frame { box-shadow: 0 0 0 5px var(--accent); }
+.tv .radarr-results .tile button:focus, .tv .radarr-results .tile select:focus,
+.tv .requests button:focus, .tv .page-head select:focus, .tv .page-head input:focus { outline: 4px solid var(--accent); outline-offset: 2px; }
