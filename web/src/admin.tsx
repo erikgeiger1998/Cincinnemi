@@ -1,7 +1,7 @@
 /** What only the administrator sees: disk space, deleting movies, and what people are doing. */
 import { useEffect, useState } from 'react';
 import { api, type ActivityReport, type Deletion, type StorageReport } from './api.ts';
-import { Link, Spinner } from './components.tsx';
+import { Art, Link, Spinner } from './components.tsx';
 import { clock, size } from './format.ts';
 import { useApi } from './hooks.ts';
 import { language, t } from './i18n.ts';
@@ -186,6 +186,7 @@ export function StorageSettings() {
                   checked={selected.has(movie.id)}
                   onChange={(e) => select([movie.id], e.target.checked)}
                 />
+                <Art src={movie.poster} title={movie.title} />
                 <span>
                   <strong>{named(movie)}</strong>
                   <small>

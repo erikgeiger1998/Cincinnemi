@@ -567,6 +567,9 @@ html.tv { font-size: clamp(18px, 1.5vw, 40px); }
 .libraries.movies li { flex-wrap: nowrap; }
 .libraries.movies li > label { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .libraries.movies label span { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.libraries.movies .art { width: 60px; height: 90px; flex: none; border-radius: 6px; overflow: hidden; }
+.libraries.movies .art img { width: 100%; height: 100%; object-fit: cover; }
+.libraries.movies .art span { display: none; }
 .bulk input, .libraries.movies input { width: 18px; height: 18px; flex: none; }
 .confirm-delete .actions { margin-top: 12px; }
 .libraries progress { width: min(240px, 100%); }

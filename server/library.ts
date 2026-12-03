@@ -131,7 +131,7 @@ function spokenLanguages(row: ItemRow): string[] {
 }
 
 /** Changes when the artwork file changes, so browsers can cache images safely. */
-function version(path: string): string {
+export function version(path: string): string {
   let hash = 0;
   for (const char of path) hash = (hash * 31 + char.charCodeAt(0)) | 0;
   return (hash >>> 0).toString(36);

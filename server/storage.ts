@@ -4,6 +4,7 @@ import { basename, dirname, extname, join } from 'node:path';
 import type { Db } from './db.ts';
 import { HttpError } from './http.ts';
 import { isInside, listLibraries } from './libraries.ts';
+import { version } from './library.ts';
 import { isExtraFile, isExtraFolder, VIDEO_EXTENSIONS } from './names.ts';
 import { SUBTITLE_EXTENSIONS } from './subtitles.ts';
 
@@ -46,11 +47,20 @@ export async function storageReport(db: Db) {
   }
   const movies = db
     .prepare(
-      `SELECT id, title, year, path, CAST(signature AS INTEGER) AS bytes, added_at AS addedAt
+      `SELECT id, title, year, path, CAST(signature AS INTEGER) AS bytes, added_at AS addedAt, poster
        FROM items WHERE kind = 'movie' ORDER BY bytes DESC`,
     )
-    .all() as { id: number; title: string; year: number | null; path: string; bytes: number | null; addedAt: number }[];
-  return { disks: [...disks.values()], movies };
+    .all() as {
+      id: number; title: string; year: number | null; path: string; bytes: number | null; addedAt: number;
+      poster: string | null;
+    }[];
+  return {
+    disks: [...disks.values()],
+    movies: movies.map((movie) => ({
+      ...movie,
+      poster: movie.poster ? `/api/images/${movie.id}/poster?v=${version(movie.poster)}` : null,
+    })),
+  };
 }
 
 export interface Deletion {

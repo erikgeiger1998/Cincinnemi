@@ -333,7 +333,15 @@ export interface StorageReport {
     free: number | null;
     folders: { path: string; kind: 'movies' | 'shows'; bytes: number; writable: boolean }[];
   }[];
-  movies: { id: number; title: string; year: number | null; path: string; bytes: number | null; addedAt: number }[];
+  movies: {
+    id: number;
+    title: string;
+    year: number | null;
+    path: string;
+    bytes: number | null;
+    addedAt: number;
+    poster: string | null;
+  }[];
 }
 
 export interface Deletion {
