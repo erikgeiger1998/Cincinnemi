@@ -4,10 +4,64 @@ import { api } from './api.ts';
 const NAVIGATED = 'cincinnemi:navigate';
 let depth = 0;
 
+// ---- Where each page was left, so that Back returns there ----
+
+/** How far down a page was, and the link that was used on it (for a television's remote). */
+const places = new Map<string, { y: number; link: string | null }>();
+const newKey = () => Math.random().toString(36).slice(2);
+let entry: string = history.state?.key ?? newKey();
+let stopReturning = () => {};
+
+// The browser would restore the position before the page has its content, and end up at the bottom.
+history.scrollRestoration = 'manual';
+history.replaceState({ key: entry }, '');
+
+/** Scrolls back once the page has grown tall enough again. Anything the viewer does stops it. */
+function returnTo({ y, link }: { y: number; link: string | null }): void {
+  const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+  let tries = 60;
+  let timer = setTimeout(step, 50);
+  stopReturning = () => {
+    clearTimeout(timer);
+    for (const name of events) window.removeEventListener(name, stopReturning);
+  };
+  for (const name of events) window.addEventListener(name, stopReturning, { passive: true });
+  function step() {
+    const room = document.documentElement.scrollHeight - window.innerHeight;
+    if (room < y && --tries > 0) {
+      // A list that loads more as its end is reached has to be taken there.
+      if (document.querySelector('.more')) window.scrollTo(0, room);
+      timer = setTimeout(step, 50);
+      return;
+    }
+    window.scrollTo(0, y);
+    // A television selects the first thing on a new page; select what was used instead.
+    if (link && document.documentElement.classList.contains('tv')) {
+      timer = setTimeout(() => {
+        document.querySelector<HTMLElement>(`a[href="${CSS.escape(link)}"]`)?.focus({ preventScroll: true });
+        window.scrollTo(0, y);
+        stopReturning();
+      }, 300);
+    } else stopReturning();
+  }
+}
+
+// Registered before the pages listen, so it runs before the next page is drawn.
+window.addEventListener('popstate', () => {
+  stopReturning();
+  entry = history.state?.key ?? newKey();
+  const place = places.get(entry);
+  window.scrollTo(0, 0);
+  if (place?.y) returnTo(place);
+});
+
 export function navigate(to: string, replace = false): void {
-  if (replace) history.replaceState(null, '', to);
+  stopReturning();
+  if (replace) history.replaceState({ key: entry }, '', to);
   else {
-    history.pushState(null, '', to);
+    places.set(entry, { y: window.scrollY, link: document.activeElement?.getAttribute('href') ?? null });
+    entry = newKey();
+    history.pushState({ key: entry }, '', to);
     depth++;
   }
   window.dispatchEvent(new Event(NAVIGATED));

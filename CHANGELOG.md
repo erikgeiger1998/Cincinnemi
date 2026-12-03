@@ -10,6 +10,9 @@ Added
 - Discover and search results show each film's genres. Opening a film that is not in the
   library shows its page, with Download, then the progress, then Play
 
+Fixed
+- Going back returns to where you were on the page, instead of jumping to the bottom
+
 ## 0.6.0 - 2026-12-02
 
 Added

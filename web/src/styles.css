@@ -267,7 +267,7 @@ a.hint { color: var(--accent); font-size: 0.85rem; text-decoration: underline; }
 .sign-in label, .sign-in .button { width: 100%; }
 
 .notice { min-height: 80vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 90px 20px; }
-.credit { display: grid; justify-items: center; gap: 8px; padding: 24px var(--gutter); color: var(--muted); font-size: 0.75rem; text-align: center; }
+.credit { overflow-anchor: none; display: grid; justify-items: center; gap: 8px; padding: 24px var(--gutter); color: var(--muted); font-size: 0.75rem; text-align: center; }
 .credit h2 { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.12em; }
 .credit p { margin: 0; }
 .spinner {
