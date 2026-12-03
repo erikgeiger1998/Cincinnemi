@@ -3,6 +3,7 @@ import {
   api, type Folders, type LibraryInfo, type ScanInfo, type ServerSettings, type SubtitleAccount, type Unmatched,
   type User,
 } from './api.ts';
+import { ActivitySettings, StorageSettings } from './admin.tsx';
 import { Avatar, AVATAR_COUNT, AvatarPicker } from './avatars.tsx';
 import { Icon, Link, Notice, Spinner } from './components.tsx';
 import { LANGUAGES, languageName } from './format.ts';
@@ -35,6 +36,7 @@ function ProfileSettings({ user, onChange }: { user: User; onChange: () => void 
     <>
       <section className="panel">
         <h2>{t('Profile')}</h2>
+        <p className="muted">{t('The server’s administrator can see what you watch, search for and request here.')}</p>
         <Form
           label={t('Save profile')}
           done={t('Profile saved.')}
@@ -892,6 +894,8 @@ export function SettingsPage({ user, section, onChange }: { user: User; section:
       ? [
           ['people', 'People'],
           ['libraries', 'Libraries'],
+          ['storage', 'Storage'],
+          ['activity', 'Activity'],
           ['server', 'Server'],
         ]
       : []),
@@ -926,6 +930,8 @@ export function SettingsPage({ user, section, onChange }: { user: User; section:
       {section === 'profile' && <ProfileSettings user={user} onChange={onChange} />}
       {known && section === 'people' && <PeopleSettings me={user} onChange={onChange} />}
       {known && section === 'libraries' && <LibrarySettings />}
+      {known && section === 'storage' && <StorageSettings />}
+      {known && section === 'activity' && <ActivitySettings />}
       {known && section === 'server' && <ServerPage onChange={onChange} />}
       {section && !known && <Notice title={t('Page not found')} />}
     </main>

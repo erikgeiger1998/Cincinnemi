@@ -116,7 +116,13 @@ flowchart LR
 
 **Requesting films** (optional, with your own Radarr)
 - Search finds films outside your library, and a Discover page filters them by genre, year and language
+- A film you do not have yet has its own page, with **Download** where **Play** would be and the progress in its place
 - A Requests page follows each download; finished films join the library by themselves
+
+**Administration**
+- Free and used space on the disks that hold your libraries
+- Delete films from the disk, one or many at once, after seeing exactly which files go
+- See who is watching what right now, and what people watched, searched for and requested
 
 **Watching**
 - Plays files directly when the browser can, and converts only what is needed
@@ -218,7 +224,7 @@ Open `http://<computer>:8484`, enter the code and create the administrator accou
 folders from `/media` under **Settings → Libraries**.
 
 Accounts, watch history and pictures are in the `cincinnemi-data` volume. Your media is
-mounted read-only. If a bind-mounted media folder is not readable by the container's user,
+mounted read-only; remove `:ro` only if you want to delete films from the app. If a bind-mounted media folder is not readable by the container's user,
 run it as the owner of your files with `user: "<uid>:<gid>"` in the compose file. To use an
 Intel or AMD graphics card, uncomment the `devices` and `group_add` lines, with the number
 that `getent group render` gives on the host.
@@ -514,10 +520,37 @@ enters its address and API key under **Settings → Server**, then chooses the q
 language profiles, the folder and the largest file size. Use a folder that is also one of
 your libraries.
 
-People then search or open **Discover**, pick a film and a language, and follow it under
-**Requests**, where a request can be cancelled or repeated. The App Store, Google Play and
+People then search or open **Discover**, where each film shows its genres. Choosing a poster or
+title opens the film's page: **Download** (with a language) asks Radarr for it, the button
+gives way to the progress, and **Play** appears as soon as the file is in the library.
+Everything asked for is also under **Requests**, where a request can be cancelled or repeated. The App Store, Google Play and
 standard APK and LG builds leave this out; use a browser or a Radarr build. Request only
 films you have the right to obtain.
+
+### Disk space, deleting films and activity
+
+These are for administrators, under **Settings**.
+
+**Storage** shows the free and used space of each disk with a library on it, and lists every
+film in your libraries with its size and place on the disk. Delete films one at a time, or
+tick several (or **Select all**) and **Delete selected**. Either way you first see what will go: the whole folder when it holds only
+that film, otherwise the film and the files named after it. Deleting cannot be undone. A
+film requested through Radarr is also taken out of Radarr, so it is not downloaded again.
+A torrent client that keeps its own hard-linked copy still holds the space. TV shows cannot
+be deleted here.
+
+The server can only delete where it is allowed to write, and the standard installations
+let it only read your media:
+
+- **Debian or Proxmox:** make the media writable for the `cincinnemi` user, then run
+  `systemctl edit cincinnemi`, add the lines `[Service]` and `ReadWritePaths=/media` (your
+  media folder), and restart the service. On Proxmox, also share the folder without `ro=1`
+- **Docker:** remove `:ro` from the media volume, and make sure the container's user may write there
+- **Windows:** nothing to change if your Windows account may delete the files
+
+**Activity** shows who is playing what (with the position, device and whether it is being
+converted), who is online, and the last 30 days of sign-ins, searches, films watched,
+downloads, ratings and requests. Everyone is told about this in their profile settings.
 
 ### Subtitles
 
@@ -630,7 +663,9 @@ cd /opt/cincinnemi && runuser -u cincinnemi -- env CINCINNEMI_DATA_DIR=/var/lib/
 - Every title, image, subtitle and stream requires a signed-in session
 - Administrator profiles always require a password
 - Libraries can only be chosen inside the configured media folders
-- Media files are only read
+- Media files are only read, unless an administrator deletes a film; that needs write access
+  you have to give the server yourself
+- Administrators can see what each person watches, searches for and requests (kept 30 days)
 
 When the server is reachable from the internet, always use HTTPS through a reverse proxy
 and do not forward port 8484 directly. The project has not had an independent security

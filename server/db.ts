@@ -203,6 +203,17 @@ export const MIGRATIONS = [
   `
   ALTER TABLE radarr_requests ADD COLUMN language TEXT;
   `,
+  `
+  -- What people did lately, for the administrator's Activity page.
+  CREATE TABLE activity (
+    id INTEGER PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    action TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    at INTEGER NOT NULL
+  );
+  CREATE INDEX activity_at ON activity(at);
+  `,
 ];
 
 export function openDatabase(dataDir: string): Db {

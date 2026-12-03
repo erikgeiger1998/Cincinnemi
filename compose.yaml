@@ -26,7 +26,7 @@ services:
     volumes:
       # Accounts, watch history, pictures and settings.
       - cincinnemi-data:/data
-      # Your media, read-only. Cincinnemi never changes it.
+      # Your media, read-only. Remove ":ro" only to delete films from Settings → Storage.
       - /path/to/your/media:/media:ro
     # An Intel or AMD graphics card makes conversion much cheaper. Share it with the container,
     # and add the group that owns it: run `getent group render` on the host for its number.

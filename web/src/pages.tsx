@@ -310,7 +310,7 @@ export function RequestsPage() {
               {r.poster && <img src={r.poster} alt="" loading="lazy" />}
               <div>
                 <b>
-                  {r.itemId ? <Link to={`/title/${r.itemId}`}>{r.title}</Link> : r.title}
+                  <Link to={r.itemId ? `/title/${r.itemId}` : `/discover/${r.tmdbId}`}>{r.title}</Link>
                   {r.year ? ` (${r.year})` : ''}
                   {r.language ? ` · ${languageName(r.language)}` : ''}
                 </b>
@@ -383,11 +383,16 @@ function RequestGrid({ movies, languages }: { movies: RadarrMovie[]; languages: 
         const locked = state === 'busy' || state === 'done';
         return (
           <div key={movie.tmdbId} className="tile" title={movie.overview ?? movie.title}>
-            <span className="frame">{movie.poster && <img src={movie.poster} alt="" loading="lazy" />}</span>
-            <span className="tile-title">
-              {movie.title}
-              {movie.year ? ` (${movie.year})` : ''}
-            </span>
+            <Link to={`/discover/${movie.tmdbId}`} className="open">
+              <span className="frame">{movie.poster && <img src={movie.poster} alt="" loading="lazy" />}</span>
+              <span className="tile-title">
+                {movie.title}
+                {movie.year ? ` (${movie.year})` : ''}
+              </span>
+            </Link>
+            {movie.genres && movie.genres.length > 0 && (
+              <small className="genres">{movie.genres.slice(0, 3).join(' · ')}</small>
+            )}
             {languages.length > 0 && !locked && (
               <select
                 aria-label={t('Language to download')}

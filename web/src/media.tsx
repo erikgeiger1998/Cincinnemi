@@ -17,7 +17,7 @@ export function TitleHeading({ card }: { card: Card }) {
 }
 
 /** A window over the page. Escape and the close button dismiss it. */
-function Modal({ title, wide, close, children }: { title: string; wide?: boolean; close: () => void; children: ReactNode }) {
+export function Modal({ title, wide, close, children }: { title: string; wide?: boolean; close: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();

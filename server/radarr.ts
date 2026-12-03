@@ -1,4 +1,5 @@
 import type { Config } from './config.ts';
+import type { MovieDetails } from './discover.ts';
 import { HttpError } from './http.ts';
 
 export interface RadarrMovie {
@@ -7,6 +8,7 @@ export interface RadarrMovie {
   year: number | null;
   overview: string | null;
   poster: string | null;
+  genres: string[];
   /** Radarr knows the movie (it was added before). */
   requested: boolean;
   /** The file has been downloaded. */
@@ -24,6 +26,10 @@ interface RadarrApiMovie {
   monitored?: boolean;
   path?: string;
   movieFile?: { path?: string };
+  genres?: string[];
+  runtime?: number;
+  ratings?: { tmdb?: { value?: number } };
+  youTubeTrailerId?: string;
 }
 
 interface QueueRecord {
@@ -46,6 +52,8 @@ export interface Progress {
   message?: string;
   /** Where Radarr keeps the movie. */
   folder?: string;
+  /** The video file, as Radarr sees it. */
+  file?: string;
 }
 
 /** Posters come from TMDB's image server; the browser gets them through this server instead. */
@@ -107,9 +115,34 @@ export class Radarr {
         year: m.year || null,
         overview: m.overview ?? null,
         poster: proxiedPoster(m.images?.find((i) => i.coverType === 'poster')?.remoteUrl),
+        genres: m.genres ?? [],
         requested: Boolean(m.id),
         downloaded: Boolean(m.hasFile),
       }));
+  }
+
+  /** What Radarr knows about one movie, for servers without a TMDB key. */
+  async details(tmdbId: number): Promise<MovieDetails> {
+    const found = await this.#call<RadarrApiMovie[]>(`/movie/lookup?term=${encodeURIComponent(`tmdb:${tmdbId}`)}`);
+    const movie = (Array.isArray(found) ? found : []).find((m) => m.tmdbId === tmdbId);
+    if (!movie?.title) throw new HttpError(404, 'Radarr does not know that movie.');
+    const image = (type: string) => movie.images?.find((i) => i.coverType === type)?.remoteUrl;
+    const wide = proxiedPoster(image('fanart'));
+    return {
+      tmdbId,
+      title: movie.title,
+      year: movie.year || null,
+      overview: movie.overview || null,
+      genres: movie.genres ?? [],
+      rating: movie.ratings?.tmdb?.value || null,
+      duration: movie.runtime ? movie.runtime * 60 : null,
+      poster: proxiedPoster(image('poster')),
+      backdrop: wide ? `${wide}&w=1280` : null,
+      logo: null,
+      trailer: /^[\w-]{6,20}$/.test(movie.youTubeTrailerId ?? '') ? movie.youTubeTrailerId! : null,
+      cast: [],
+      directors: [],
+    };
   }
 
   /** Adds the movie to Radarr and tells it to look for a download right away. */
@@ -192,7 +225,11 @@ export class Radarr {
       const job = movie.id ? queued.get(movie.id) : undefined;
       if (movie.hasFile) {
         const file = movie.movieFile?.path ?? movie.path;
-        result.set(movie.tmdbId, { state: 'downloaded', folder: file ? file.replace(/[\\/][^\\/]*$/, '') : undefined });
+        result.set(movie.tmdbId, {
+          state: 'downloaded',
+          folder: file ? file.replace(/[\\/][^\\/]*$/, '') : undefined,
+          file: movie.movieFile?.path,
+        });
       } else if (job) {
         const failed = job.trackedDownloadStatus === 'warning' || job.trackedDownloadStatus === 'error';
         // The download is complete, and Radarr is about to move it into place.

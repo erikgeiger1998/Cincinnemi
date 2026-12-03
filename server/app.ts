@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';
 import { accountRoutes } from './accounts.ts';
+import { Activity, deviceName } from './activity.ts';
 import { adminRoutes } from './admin.ts';
 import { RateLimiter } from './auth.ts';
 import type { Config } from './config.ts';
@@ -23,10 +24,11 @@ import {
   HLS_FILE, isQuality, planPlayback, QUALITIES, readCapabilities, Transcoder, type Playable, type Quality, type Window,
 } from './playback.ts';
 import { BROWSES, Discover, type Browse } from './discover.ts';
-import { POSTER_PATH, proxiedPoster, Radarr, radarrConfigured } from './radarr.ts';
+import { POSTER_PATH, proxiedPoster, Radarr, radarrConfigured, type Progress } from './radarr.ts';
 import { createRouter } from './router.ts';
 import { Scanner } from './scanner.ts';
 import { applyStoredSettings } from './settings.ts';
+import { deleteFiles, planDeletion, READ_ONLY, storageReport } from './storage.ts';
 import { needsConversion, readTextSubtitle, toWebVtt } from './subtitles.ts';
 import { matchByImdb, unmatchedWhere } from './tmdb.ts';
 import { describeTracks } from './tracks.ts';
@@ -66,12 +68,13 @@ export async function createApp(
     scanTimer.unref();
   };
 
-  const router = createRouter(db, config);
+  const activity = new Activity(db);
+  const router = createRouter(db, config, (user, req) => activity.seen(user, req));
   const { open, signedIn, adminOnly, routes, isHttps } = router;
   const searches = new RateLimiter(20, 10 * 60_000);
   const { setupCode } = await accountRoutes(router, db, config, () => {
     if (config.tmdbKey) void scanner.scan();
-  });
+  }, (userId, req) => activity.log(userId, 'signin', deviceName(req)));
   adminRoutes(router, db, config, {
     library, scanner, transcoder, downloads, reschedule,
     hardware: () => hardware,
@@ -226,19 +229,25 @@ export async function createApp(
   signedIn('POST', /^\/api\/items\/(\d+)\/list$/, async ({ req, res, params }, user) => {
     const { listed } = await readJson(req);
     if (typeof listed !== 'boolean') throw new HttpError(400, 'Say whether it belongs in your list.');
-    library.setListed(user.id, listable(user, params[0]).id, listed);
+    const item = listable(user, params[0]);
+    library.setListed(user.id, item.id, listed);
+    if (listed) activity.log(user.id, 'listed', item.title, 60_000);
     sendJson(res, 200, { ok: true });
   });
 
   signedIn('POST', /^\/api\/items\/(\d+)\/reaction$/, async ({ req, res, params }, user) => {
     const { value } = await readJson(req);
     if (value !== -1 && value !== 0 && value !== 1) throw new HttpError(400, 'Invalid rating.');
-    library.setReaction(user.id, listable(user, params[0]).id, value);
+    const item = listable(user, params[0]);
+    library.setReaction(user.id, item.id, value);
+    if (value) activity.log(user.id, value > 0 ? 'liked' : 'disliked', item.title, 60_000);
     sendJson(res, 200, { ok: true });
   });
 
   signedIn('GET', /^\/api\/search$/, ({ res, url }, user) => {
     const text = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
+    // Searching happens while typing, so only the last of a quick run is kept.
+    if (text.length > 1) activity.log(user.id, 'search', text, 20_000, true);
     sendJson(res, 200, text ? library.search(user.id, text) : []);
   });
 
@@ -315,26 +324,89 @@ export async function createApp(
       yearTo: number('to', 1888, 2100),
       original: LANGUAGE_CODES.includes(original) ? original : undefined,
       page: number('page', 1, 20) ?? 1,
-    });
+    }, genreList);
     sendJson(res, 200, { genres: genreList, languages: Object.keys(config.radarrLanguages), movies, more });
+  });
+
+  /** A movie's page before it is in the library. */
+  signedIn('GET', /^\/api\/discover\/movie\/(\d+)$/, async ({ res, params }, user) => {
+    if (!radarrConfigured(config)) throw new HttpError(400, 'Radarr is not set up. Ask an administrator.');
+    if (!discovering.allow(`discover|${user.id}`)) throw new HttpError(429, 'Too many searches. Try again in a few minutes.');
+    const tmdbId = Number(params[0]);
+    const movie = config.tmdbKey
+      ? await discover.details(tmdbId, user.preferences.appLanguage || config.tmdbLanguage)
+      : await radarr.details(tmdbId);
+    sendJson(res, 200, { ...movie, languages: Object.keys(config.radarrLanguages) });
+  });
+
+  /** The library's copy of a requested movie: by its TMDB number, or by the file Radarr names. */
+  const libraryCopy = (tmdbId: number, file?: string): number | null => {
+    const known = db.prepare("SELECT id FROM items WHERE kind = 'movie' AND tmdb_id = ? LIMIT 1").get(tmdbId) as
+      | { id: number }
+      | undefined;
+    if (known) return known.id;
+    // Radarr may see the disk under another path, so only the folder and file name are compared.
+    const parts = file?.split(/[\\/]/).filter(Boolean) ?? [];
+    if (parts.length < 2) return null;
+    const end = `/${parts.slice(-2).join('/')}`;
+    const found = db
+      // A Windows server stores its paths with backslashes.
+      .prepare("SELECT id FROM items WHERE kind = 'movie' AND substr(replace(path, char(92), '/'), -length(?)) = ? LIMIT 1")
+      .get(end, end) as { id: number } | undefined;
+    return found?.id ?? null;
+  };
+
+  /** Asked every few seconds while a movie's page is open. */
+  signedIn('GET', /^\/api\/discover\/movie\/(\d+)\/status$/, async ({ res, params }, user) => {
+    if (!radarrConfigured(config)) throw new HttpError(400, 'Radarr is not set up. Ask an administrator.');
+    const tmdbId = Number(params[0]);
+    const row = db.prepare('SELECT user_id FROM radarr_requests WHERE tmdb_id = ?').get(tmdbId) as
+      | { user_id: number | null }
+      | undefined;
+    let itemId = libraryCopy(tmdbId);
+    let progress: Progress | null = null;
+    let problem: string | null = null;
+    if (!itemId) {
+      try {
+        progress = (await radarr.progress()).get(tmdbId) ?? null;
+      } catch (error) {
+        problem = error instanceof HttpError ? error.message : 'Radarr cannot be reached.';
+      }
+      if (progress?.state === 'downloaded') {
+        itemId = libraryCopy(tmdbId, progress.file);
+        // Read it into the library now instead of waiting for the next look.
+        if (!itemId) void watchRadarr();
+      }
+    }
+    sendJson(res, 200, {
+      itemId,
+      problem,
+      progress: progress && {
+        state: progress.state, percent: progress.percent, timeLeft: progress.timeLeft,
+        message: progress.message, folder: progress.folder,
+      },
+      canCancel: Boolean(row && (user.isAdmin || row.user_id === user.id)),
+    });
   });
 
   const posters = new Map<string, Buffer>();
   signedIn('GET', /^\/api\/radarr\/poster$/, async ({ res, url }) => {
     const path = url.searchParams.get('p') ?? '';
     if (!POSTER_PATH.test(path)) throw new HttpError(400, 'Not a poster.');
-    let body = posters.get(path);
+    const width = ['500', '1280'].find((w) => w === url.searchParams.get('w')) ?? '342';
+    const cached = `${width}${path}`;
+    let body = posters.get(cached);
     if (!body) {
       let answer: Response;
       try {
-        answer = await (options.fetch ?? fetch)(`https://image.tmdb.org/t/p/w342${path}`, { signal: AbortSignal.timeout(10_000) });
+        answer = await (options.fetch ?? fetch)(`https://image.tmdb.org/t/p/w${width}${path}`, { signal: AbortSignal.timeout(10_000) });
       } catch {
         throw new HttpError(502, 'The poster cannot be loaded.');
       }
       if (!answer.ok) throw new HttpError(404, 'No such poster.');
       body = Buffer.from(await answer.arrayBuffer());
       if (posters.size >= 200) posters.delete(posters.keys().next().value!);
-      posters.set(path, body);
+      posters.set(cached, body);
     }
     res.writeHead(200, {
       'Content-Type': path.endsWith('.png') ? 'image/png' : 'image/jpeg',
@@ -391,8 +463,8 @@ export async function createApp(
 
   /** A request its owner made, or any request for an administrator. */
   const ownRequest = (user: User, id: string | undefined) => {
-    const row = db.prepare('SELECT tmdb_id, user_id, language FROM radarr_requests WHERE tmdb_id = ?').get(Number(id)) as
-      | { tmdb_id: number; user_id: number | null; language: string | null }
+    const row = db.prepare('SELECT tmdb_id, user_id, language, title FROM radarr_requests WHERE tmdb_id = ?').get(Number(id)) as
+      | { tmdb_id: number; user_id: number | null; language: string | null; title: string }
       | undefined;
     if (!row) throw new HttpError(404, 'That request no longer exists.');
     if (!user.isAdmin && row.user_id !== user.id) throw new HttpError(403, 'Only the person who asked can change a request.');
@@ -405,6 +477,7 @@ export async function createApp(
     const row = ownRequest(user, params[0]);
     if (inLibrary(row.tmdb_id)) throw new HttpError(400, 'That movie is already in the library.');
     await radarr.remove(row.tmdb_id);
+    activity.log(user.id, 'cancel', row.title);
     db.prepare('DELETE FROM radarr_requests WHERE tmdb_id = ?').run(row.tmdb_id);
     sendJson(res, 200, { ok: true });
   });
@@ -435,6 +508,7 @@ export async function createApp(
       typeof poster === 'string' && /^\/api\/radarr\/poster\?p=%2F[\w.-]+$/.test(poster) ? poster : null,
       user.id, Date.now(), wanted ?? null,
     );
+    activity.log(user.id, 'request', String(title ?? '').slice(0, 200) || `#${tmdbId}`);
     void watchRadarr();
     sendJson(res, 200, { ok: true });
   });
@@ -593,6 +667,12 @@ export async function createApp(
       await transcoder.stop(replaces);
     }
 
+    const name = downloadName(item);
+    activity.log(user.id, 'play', name, 30 * 60_000);
+    activity.watching(user, req, {
+      itemId: item.id, title: name, position, duration: media.duration, converting: plan.mode !== 'direct',
+    });
+
     // Pictures for the timeline are made behind the scenes, the first time a film is played.
     void thumbnails.request(item).catch(() => {});
     const next = library.nextEpisode(user.id, item);
@@ -664,6 +744,9 @@ export async function createApp(
     // Progress reports double as the heartbeat that keeps a paused conversion alive.
     const alive = typeof sessionId === 'string' ? transcoder.report(sessionId, user.id, position) : true;
     library.saveProgress(user.id, item, position);
+    activity.watching(user, req, {
+      itemId: item.id, title: downloadName(item), position, duration: item.duration ?? 0,
+    });
     sendJson(res, 200, { ok: true, alive });
   });
 
@@ -758,6 +841,7 @@ export async function createApp(
   signedIn('GET', /^\/api\/items\/(\d+)\/download\/original$/, async ({ req, res, params }, user) => {
     allowed();
     const item = findVideo(user, params[0]);
+    activity.log(user.id, 'download', downloadName(item), 30 * 60_000);
     await sendFile(req, res, item.path, {
       'Content-Disposition': attachment(`${downloadName(item)}${extname(item.path)}`),
       'Cache-Control': 'private, no-cache',
@@ -776,6 +860,7 @@ export async function createApp(
       id: item.id, path: media.path, duration: media.duration, hdr: media.hdr === true,
       audioIndex: preferredAudio(user, media),
     });
+    activity.log(user.id, 'download', downloadName(item), 30 * 60_000);
     sendJson(res, 202, { ok: true });
   });
 
@@ -791,6 +876,42 @@ export async function createApp(
       'Content-Disposition': attachment(`${downloadName(item)}.mp4`),
       'Cache-Control': 'private, no-cache',
     });
+  });
+
+  // ---- Administration: disk space, deleting movies, and what people are doing ----
+
+  adminOnly('GET', /^\/api\/activity$/, ({ res }) => sendJson(res, 200, activity.report()));
+
+  adminOnly('GET', /^\/api\/storage$/, async ({ res }) => sendJson(res, 200, await storageReport(db)));
+
+  adminOnly('GET', /^\/api\/storage\/movies\/(\d+)$/, async ({ res, params }) => {
+    sendJson(res, 200, await planDeletion(db, Number(params[0])));
+  });
+
+  adminOnly('DELETE', /^\/api\/storage\/movies\/(\d+)$/, async ({ res, params }, user) => {
+    const id = Number(params[0]);
+    const plan = await planDeletion(db, id);
+    if (!plan.writable) throw new HttpError(403, READ_ONLY);
+    const movie = db.prepare('SELECT title, path, tmdb_id FROM items WHERE id = ?').get(id) as {
+      title: string; path: string; tmdb_id: number | null;
+    };
+    await deleteFiles(plan, movie.path);
+    db.prepare('DELETE FROM items WHERE id = ?').run(id);
+    activity.forgetItem(id);
+    activity.log(user.id, 'delete', movie.title);
+
+    // Radarr would fetch the movie again if it still wanted it.
+    let warning: string | null = null;
+    const other = movie.tmdb_id && inLibrary(movie.tmdb_id);
+    if (movie.tmdb_id && !other) {
+      db.prepare('DELETE FROM radarr_requests WHERE tmdb_id = ?').run(movie.tmdb_id);
+      if (radarrConfigured(config)) {
+        await radarr.remove(movie.tmdb_id).catch(() => {
+          warning = 'The files are deleted, but Radarr could not be told. Remove the movie there, or it may be downloaded again.';
+        });
+      }
+    }
+    sendJson(res, 200, { ok: true, warning });
   });
 
   // ---- Request handling ----

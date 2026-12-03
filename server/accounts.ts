@@ -24,6 +24,7 @@ export async function accountRoutes(
   db: Db,
   config: Config,
   onLanguageChange: () => void,
+  onSignIn: (userId: number, req: IncomingMessage) => void = () => {},
 ) {
   const { open, signedIn, cookies } = router;
   const userCount = () => (db.prepare('SELECT COUNT(*) AS n FROM users').get() as { n: number }).n;
@@ -55,6 +56,7 @@ export async function accountRoutes(
     rememberProfile(db, device, userId);
     cookies.setDevice(req, res, device);
     cookies.setSession(req, res, createSession(db, userId));
+    onSignIn(userId, req);
     sendJson(res, 200, { ok: true });
   };
 

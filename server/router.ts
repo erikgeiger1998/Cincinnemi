@@ -18,7 +18,7 @@ export interface Context {
 type Handler = (context: Context) => Promise<void> | void;
 type UserHandler = (context: Context, user: User) => Promise<void> | void;
 
-export function createRouter(db: Db, config: Config) {
+export function createRouter(db: Db, config: Config, seen: (user: User, req: IncomingMessage) => void = () => {}) {
   const routes: { method: string; pattern: RegExp; handler: Handler }[] = [];
 
   const isHttps = (req: IncomingMessage) =>
@@ -48,6 +48,7 @@ export function createRouter(db: Db, config: Config) {
     open(method, pattern, (context) => {
       const user = sessionUser(db, cookies.session(context.req));
       if (!user) throw new HttpError(401, 'Sign in to continue.');
+      seen(user, context.req);
       return handler(context, user);
     });
   const adminOnly = (method: string, pattern: RegExp, handler: UserHandler) =>

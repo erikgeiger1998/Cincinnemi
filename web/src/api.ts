@@ -79,9 +79,41 @@ export interface RadarrMovie {
   year: number | null;
   overview: string | null;
   poster: string | null;
+  genres?: string[];
   requested: boolean;
   downloaded: boolean;
   inLibrary: boolean;
+}
+
+/** A movie that is not in the library yet. */
+export interface MovieDetails {
+  tmdbId: number;
+  title: string;
+  year: number | null;
+  overview: string | null;
+  genres: string[];
+  rating: number | null;
+  duration: number | null;
+  poster: string | null;
+  backdrop: string | null;
+  logo: string | null;
+  trailer: string | null;
+  cast: string[];
+  directors: string[];
+  languages: string[];
+}
+
+export interface MovieStatus {
+  itemId: number | null;
+  problem: string | null;
+  progress: {
+    state: 'searching' | 'downloading' | 'importing' | 'downloaded' | 'problem';
+    percent?: number;
+    timeLeft?: string;
+    message?: string;
+    folder?: string;
+  } | null;
+  canCancel: boolean;
 }
 
 export interface RadarrRequest {
@@ -293,4 +325,37 @@ export async function api<T = { ok: true }>(
     throw new ApiError(response.status, data?.error ? t(data.error) : `HTTP ${response.status}`);
   }
   return data as T;
+}
+
+export interface StorageReport {
+  disks: {
+    total: number | null;
+    free: number | null;
+    folders: { path: string; kind: 'movies' | 'shows'; bytes: number; writable: boolean }[];
+  }[];
+  movies: { id: number; title: string; year: number | null; path: string; bytes: number | null; addedAt: number }[];
+}
+
+export interface Deletion {
+  folder: string | null;
+  files: { path: string; bytes: number }[];
+  bytes: number;
+  writable: boolean;
+}
+
+export interface ActivityReport {
+  watching: {
+    userId: number;
+    itemId: number;
+    name: string;
+    title: string;
+    device: string;
+    position: number;
+    duration: number;
+    paused: boolean;
+    converting: boolean;
+  }[];
+  people: { id: number; name: string; online: boolean; seenAt: number | null; device: string }[];
+  history: { id: number; action: string; title: string; at: number; name: string }[];
+  keepDays: number;
 }

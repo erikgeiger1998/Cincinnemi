@@ -101,6 +101,37 @@ Then finish the setup in the app:
 2. **Settings → Server**: add your TMDB key for covers and descriptions.
 3. **Settings → People**: create a profile for everyone who will watch.
 
+## Deleting films from the app (optional)
+
+Cincinnemi only reads your media unless you allow more. To delete films under
+**Settings → Storage**, share the folder without `ro=1`. On the Proxmox host:
+
+```bash
+pct set 200 -mp0 /path/to/media/on/host,mp=/media
+```
+
+The files must also be writable by the container's `cincinnemi` user. In an unprivileged
+container that needs user ID mapping, or write permission for "others" on the host folders
+that hold the films.
+
+Inside the container, let the service write there:
+
+```bash
+mkdir -p /etc/systemd/system/cincinnemi.service.d
+```
+
+```bash
+printf '[Service]\nReadWritePaths=/media\n' > /etc/systemd/system/cincinnemi.service.d/delete.conf
+```
+
+Restart the container from the host:
+
+```bash
+pct reboot 200
+```
+
+**Settings → Storage** marks folders that are still read-only.
+
 ## Graphics card acceleration (optional)
 
 This shares an Intel or AMD graphics card with the container, so that it converts video

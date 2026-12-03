@@ -16,7 +16,7 @@ const OWN = new Set(['Contents', 'Download', 'Apps']);
 const SITE_URL = (process.env.SITE_URL ?? 'https://erikgeiger1998.github.io/Cincinnemi/').replace(/\/?$/, '/');
 const BASE_PATH = new URL(SITE_URL).pathname;
 const REPO = 'https://github.com/erikgeiger1998/Cincinnemi';
-const UPDATED = '2 December 2026';
+const UPDATED = '3 December 2026';
 const YEAR = new Date().getFullYear();
 
 rmSync(out, { recursive: true, force: true });

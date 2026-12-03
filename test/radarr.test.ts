@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -46,4 +46,33 @@ test('the requests list answers when Radarr is set up', async () => {
   const body = (await answer.json()) as { enabled: boolean; requests: { title: string }[] };
   assert.equal(body.enabled, true);
   assert.equal(body.requests[0]?.title, 'A film');
+});
+
+test('an administrator sees the disk and what people did, and can delete a movie', async () => {
+  const films = join(root, 'films');
+  mkdirSync(films);
+  writeFileSync(join(films, 'Gone.mkv'), 'video');
+  db.prepare("INSERT INTO libraries (kind, path) VALUES ('movies', ?)").run(realpathSync(films));
+  const id = Number(
+    db
+      .prepare("INSERT INTO items (kind, key, root, path, title, signature, added_at) VALUES ('movie', 'gone', ?, ?, 'Gone', '5:0', 0)")
+      .run(realpathSync(films), join(realpathSync(films), 'Gone.mkv')).lastInsertRowid,
+  );
+  const get = async (path: string, init: RequestInit = {}) =>
+    fetch(`${base}${path}`, { ...init, headers: { cookie, ...(init.headers as Record<string, string>) } });
+
+  for (const path of ['/api/storage', '/api/activity', `/api/storage/movies/${id}`]) {
+    assert.equal((await fetch(`${base}${path}`)).status, 401, path);
+  }
+  assert.equal((await get('/api/search?q=gone')).status, 200);
+  const plan = (await (await get(`/api/storage/movies/${id}`)).json()) as { bytes: number };
+  assert.equal(plan.bytes, 5);
+  assert.equal((await get(`/api/storage/movies/${id}`, { method: 'DELETE' })).status, 200);
+  assert.equal(existsSync(join(films, 'Gone.mkv')), false);
+  assert.equal(db.prepare('SELECT 1 FROM items WHERE id = ?').get(id), undefined);
+
+  const activity = (await (await get('/api/activity')).json()) as { history: { action: string; title: string }[] };
+  const done = activity.history.map((entry) => `${entry.action} ${entry.title}`);
+  assert.ok(done.includes('delete Gone'), done.join());
+  assert.ok(done.includes('search gone'), done.join());
 });

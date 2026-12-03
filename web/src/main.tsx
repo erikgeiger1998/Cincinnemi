@@ -5,6 +5,7 @@ import { Icon, Link, Notice, Spinner } from './components.tsx';
 import { navigate, useApi, useLocation } from './hooks.ts';
 import { setLanguage, t } from './i18n.ts';
 import { BrowsePage, CollectionPage, DiscoverPage, HomePage, MyListPage, RequestsPage, SearchPage, TitlePage } from './pages.tsx';
+import { DiscoverMoviePage } from './discoverMovie.tsx';
 import { setAutoplayPreviews } from './preview.tsx';
 import { Rail } from './rail.tsx';
 import { ProfileMenu, ProfilesPage, SignInPage } from './profiles.tsx';
@@ -174,7 +175,7 @@ function App() {
       ) : section === 'my-list' ? (
         <MyListPage />
       ) : section === 'discover' && !inStoreApp() ? (
-        <DiscoverPage />
+        id && /^\d+$/.test(id) ? <DiscoverMoviePage key={id} tmdbId={id} /> : <DiscoverPage />
       ) : section === 'requests' && !inStoreApp() ? (
         <RequestsPage />
       ) : section === 'search' ? (

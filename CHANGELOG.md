@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Added
+- Settings → Storage: free and used space on the library disks, a list of every film, and
+  deleting one or many from the disk after showing what goes. The server needs write access to the media for this
+- Settings → Activity: who is watching what right now, who is online, and 30 days of what
+  people watched, searched for and requested. Profile settings say that this can be seen
+- Discover and search results show each film's genres. Opening a film that is not in the
+  library shows its page, with Download, then the progress, then Play
+
 ## 0.6.0 - 2026-12-02
 
 Added
