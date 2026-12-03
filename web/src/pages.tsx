@@ -393,34 +393,37 @@ function RequestGrid({ movies, languages }: { movies: RadarrMovie[]; languages: 
             {movie.genres && movie.genres.length > 0 && (
               <small className="genres">{movie.genres.slice(0, 3).join(' · ')}</small>
             )}
-            {languages.length > 0 && !locked && (
-              <select
-                aria-label={t('Language to download')}
-                value={chosen[movie.tmdbId] ?? languages[0]}
-                onChange={(e) => setChosen((now) => ({ ...now, [movie.tmdbId]: e.target.value }))}
-              >
-                {languages.map((code) => (
-                  <option key={code} value={code}>
-                    {languageName(code)}
-                  </option>
-                ))}
-              </select>
-            )}
-            {locked ? (
-              <small role="status">
-                {state === 'busy'
-                  ? t('Requesting…')
-                  : t(movie.downloaded ? 'Downloaded, adding soon' : 'Requested. It will appear in your library when downloaded.')}{' '}
-                {state !== 'busy' && <Link to="/requests">{t('See progress')}</Link>}
-              </small>
-            ) : (
-              <>
-                <button className="button" onClick={() => fetchMovie(movie)}>
-                  {t('Fetch this movie')}
-                </button>
-                {state && <small role="alert">{state}</small>}
-              </>
-            )}
+            {/* At the bottom, so the buttons of a row line up whatever the length of the titles. */}
+            <div className="controls">
+              {languages.length > 0 && !locked && (
+                <select
+                  aria-label={t('Language to download')}
+                  value={chosen[movie.tmdbId] ?? languages[0]}
+                  onChange={(e) => setChosen((now) => ({ ...now, [movie.tmdbId]: e.target.value }))}
+                >
+                  {languages.map((code) => (
+                    <option key={code} value={code}>
+                      {languageName(code)}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {locked ? (
+                <small role="status">
+                  {state === 'busy'
+                    ? t('Requesting…')
+                    : t(movie.downloaded ? 'Downloaded, adding soon' : 'Requested. It will appear in your library when downloaded.')}{' '}
+                  {state !== 'busy' && <Link to="/requests">{t('See progress')}</Link>}
+                </small>
+              ) : (
+                <>
+                  <button className="button" onClick={() => fetchMovie(movie)}>
+                    {t('Fetch this movie')}
+                  </button>
+                  {state && <small role="alert">{state}</small>}
+                </>
+              )}
+            </div>
           </div>
         );
       })}
