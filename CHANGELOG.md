@@ -17,7 +17,7 @@ Added
 
 Fixed
 - A requested series is saved in a TV show folder of Sonarr, not one inside the movie libraries,
-  where its episodes would be read as movies; the Requests page warns when that has happened
+  where its episodes would be read as movies (folders are matched by name too, such as Sorozatok and Filmek); the Requests page warns when that has happened
 - A series' year is no longer written twice in its name
 - Going back returns to where you were on the page, instead of jumping to the bottom
 

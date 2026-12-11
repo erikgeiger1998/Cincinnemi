@@ -65,8 +65,17 @@ export const seriesPosterSource = (path: string) =>
   `https://${path.startsWith('/banners/') ? 'artworks.thetvdb.com' : 'image.tmdb.org'}${path}`;
 
 const norm = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '');
+const last = (path: string) => norm(path).split('/').pop()!.toLowerCase();
+/**
+ * Whether a folder is inside, or has the name of, one of the library folders. Sonarr may see the disk
+ * under another path than this server does (in Docker, say), so the name counts too: "Filmek" is "Filmek".
+ */
 export const isInside = (path: string, folders: string[]) =>
-  folders.some((f) => norm(path) === norm(f) || norm(path).startsWith(`${norm(f)}/`));
+  folders.some(
+    (f) =>
+      norm(path) === norm(f) || norm(path).startsWith(`${norm(f)}/`) ||
+      norm(path).toLowerCase().split('/').includes(last(f)),
+  );
 
 /**
  * Which of Sonarr's folders to save series in when none was chosen: one inside a TV show library, else

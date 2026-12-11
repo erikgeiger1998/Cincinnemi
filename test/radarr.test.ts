@@ -223,4 +223,8 @@ test('series go to a TV show folder, never one inside the movie libraries', asyn
   assert.equal(chooseFolder(folders, libraries), '/media/tv');
   assert.equal(chooseFolder([{ path: '/media/movies' }, { path: '/data/other' }], libraries), '/data/other');
   assert.equal(chooseFolder([{ path: '/media/movies' }], libraries), '/media/movies');
+  // Sonarr may see the disk under other paths, so the folder names are compared.
+  const named = { movies: ['/mnt/Filmek'], shows: ['/mnt/Sorozatok'] };
+  assert.equal(chooseFolder([{ path: '/data/Filmek' }, { path: '/data/Sorozatok' }], named), '/data/Sorozatok');
+  assert.equal(chooseFolder([{ path: '/data/Filmek' }, { path: '/data/Other' }], named), '/data/Other');
 });
