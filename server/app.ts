@@ -25,7 +25,7 @@ import {
 } from './playback.ts';
 import { BROWSES, Discover, TYPES, type Browse, type Type } from './discover.ts';
 import { POSTER_PATH, proxiedPoster, Radarr, radarrConfigured, type Progress } from './radarr.ts';
-import { SERIES_POSTER_PATH, seriesPosterSource, Sonarr, sonarrConfigured, type SeriesProgress } from './sonarr.ts';
+import { isInside, SERIES_POSTER_PATH, seriesPosterSource, Sonarr, sonarrConfigured, type SeriesProgress } from './sonarr.ts';
 import { createRouter } from './router.ts';
 import { Scanner } from './scanner.ts';
 import { applyStoredSettings } from './settings.ts';
@@ -542,6 +542,13 @@ export async function createApp(
     }
   };
   let sonarrTimer: NodeJS.Timeout | undefined;
+  const libraryFolders = () => {
+    const rows = db.prepare('SELECT kind, path FROM libraries').all() as { kind: string; path: string }[];
+    return {
+      movies: rows.filter((r) => r.kind === 'movies').map((r) => r.path),
+      shows: rows.filter((r) => r.kind !== 'movies').map((r) => r.path),
+    };
+  };
 
   /** The library's copy of a series: by its TMDB or IMDb number, or else by its name and year. */
   const libraryShow = (show: { tmdbId: number | null; imdbId: string | null; title: string; year: number | null }) =>
@@ -609,6 +616,7 @@ export async function createApp(
         tvdb_id: number; tmdb_id: number | null; imdb_id: string | null; title: string; year: number | null;
         poster: string | null; requested_at: number; language: string | null; asked_by: string | null;
       }[];
+    const libraries = libraryFolders();
     let progress = new Map<number, SeriesProgress>();
     let problem: string | null = null;
     try {
@@ -625,15 +633,18 @@ export async function createApp(
         // A series is ready once every episode that has aired is here.
         const state = now?.state === 'downloaded' && itemId ? 'ready' : now?.state;
         return {
-          tvdbId: r.tvdb_id, title: r.title, year: r.year, poster: r.poster,
+          tvdbId: r.tvdb_id, year: r.year, poster: r.poster,
+          title: r.title.replace(/\s*\((\d{4})\)$/, (all, y: string) => (Number(y) === r.year ? '' : all)) || r.title,
           requestedAt: r.requested_at, language: r.language, by: r.asked_by, itemId,
           progress: now
             ? { state, percent: now.percent, timeLeft: now.timeLeft, message: now.message, have: now.have, total: now.total }
             : problem ? null : { state: 'removed' },
           warning:
-            !itemId && now && now.have > 0
-              ? `Sonarr saved it in ${now.folder ?? 'its folder'}. If it does not appear soon, make sure that folder is inside one of your TV show libraries.`
-              : null,
+            now?.folder && isInside(now.folder, libraries.movies)
+              ? `Sonarr saved it in ${now.folder}, which is inside a movie library here, so its episodes are read as movies. Move the series to a TV show folder in Sonarr (Edit series, Root folder), or choose another folder under Settings, Server.`
+              : !itemId && now && now.have > 0
+                ? `Sonarr saved it in ${now.folder ?? 'its folder'}. If it does not appear soon, make sure that folder is inside one of your TV show libraries.`
+                : null,
         };
       }),
     });
@@ -661,7 +672,7 @@ export async function createApp(
   signedIn('POST', /^\/api\/sonarr\/requests\/(\d+)\/retry$/, async ({ res, params }, user) => {
     const row = ownSeries(user, params[0]);
     if (!searches.allow(`sonarr-add|${user.id}`)) throw new HttpError(429, 'Too many requests. Try again in a few minutes.');
-    await sonarr.add(row.tvdb_id, row.language && row.language in config.sonarrLanguages ? row.language : undefined);
+    await sonarr.add(row.tvdb_id, row.language && row.language in config.sonarrLanguages ? row.language : undefined, libraryFolders());
     void watchSonarr();
     sendJson(res, 200, { ok: true });
   });
@@ -678,7 +689,7 @@ export async function createApp(
     if (!Number.isInteger(tvdbId) || (tvdbId as number) <= 0) throw new HttpError(400, 'Choose a series.');
     if (!searches.allow(`sonarr-add|${user.id}`)) throw new HttpError(429, 'Too many requests. Try again in a few minutes.');
     // What is saved comes from Sonarr, not from the browser.
-    const series = await sonarr.add(tvdbId as number, wanted);
+    const series = await sonarr.add(tvdbId as number, wanted, libraryFolders());
     db.prepare(
       `INSERT OR IGNORE INTO sonarr_requests (tvdb_id, tmdb_id, imdb_id, title, year, poster, language, user_id, requested_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,

@@ -16,6 +16,9 @@ Added
   library shows its page, with Download, then the progress, then Play
 
 Fixed
+- A requested series is saved in a TV show folder of Sonarr, not one inside the movie libraries,
+  where its episodes would be read as movies; the Requests page warns when that has happened
+- A series' year is no longer written twice in its name
 - Going back returns to where you were on the page, instead of jumping to the bottom
 
 ## 0.6.0 - 2026-12-02

@@ -215,3 +215,12 @@ test('Discover mixes movies and TV shows, and asks Sonarr for a show by its TheT
     data.close();
   }
 });
+
+test('series go to a TV show folder, never one inside the movie libraries', async () => {
+  const { chooseFolder } = await import('../server/sonarr.ts');
+  const libraries = { movies: ['/media/movies'], shows: ['/media/tv'] };
+  const folders = [{ path: '/media/movies/series' }, { path: '/media/tv' }];
+  assert.equal(chooseFolder(folders, libraries), '/media/tv');
+  assert.equal(chooseFolder([{ path: '/media/movies' }, { path: '/data/other' }], libraries), '/data/other');
+  assert.equal(chooseFolder([{ path: '/media/movies' }], libraries), '/media/movies');
+});

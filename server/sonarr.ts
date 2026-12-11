@@ -64,13 +64,31 @@ export function seriesPoster(remote: string | undefined): string | null {
 export const seriesPosterSource = (path: string) =>
   `https://${path.startsWith('/banners/') ? 'artworks.thetvdb.com' : 'image.tmdb.org'}${path}`;
 
+const norm = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '');
+export const isInside = (path: string, folders: string[]) =>
+  folders.some((f) => norm(path) === norm(f) || norm(path).startsWith(`${norm(f)}/`));
+
+/**
+ * Which of Sonarr's folders to save series in when none was chosen: one inside a TV show library, else
+ * one that is not inside a movie library (episodes there would be read as movies), else the first.
+ */
+export function chooseFolder(folders: { path: string }[], libraries: { movies: string[]; shows: string[] }): string | undefined {
+  const paths = folders.map((f) => f.path);
+  return (
+    paths.find((p) => isInside(p, libraries.shows)) ??
+    paths.find((p) => !isInside(p, libraries.movies)) ??
+    paths[0]
+  );
+}
+
 export const sonarrConfigured = (config: Config) => Boolean(config.sonarrUrl && config.sonarrKey);
 
 const present = (s: SonarrApiSeries): SonarrSeries => ({
   tvdbId: s.tvdbId!,
   tmdbId: s.tmdbId || null,
   imdbId: s.imdbId || null,
-  title: s.title!,
+  // Sonarr writes a year into the title of a show that shares its name with another.
+  title: s.title!.replace(/\s*\((\d{4})\)$/, (all, y: string) => (Number(y) === s.year ? '' : all)) || s.title!,
   year: s.year || null,
   overview: s.overview ?? null,
   poster: seriesPoster(s.images?.find((i) => i.coverType === 'poster')?.remoteUrl),
@@ -127,7 +145,9 @@ export class Sonarr {
   }
 
   /** Adds the series to Sonarr, with every season, and tells it to look for the episodes right away. */
-  async add(tvdbId: number, language?: string): Promise<SonarrSeries> {
+  async add(
+    tvdbId: number, language?: string, libraries: { movies: string[]; shows: string[] } = { movies: [], shows: [] },
+  ): Promise<SonarrSeries> {
     const series = (await this.#find(`tvdb:${tvdbId}`)).find((s) => s.tvdbId === tvdbId);
     if (!series) throw new HttpError(404, 'Sonarr does not know that series.');
     if (series.id) {
@@ -136,7 +156,7 @@ export class Sonarr {
       return present(series);
     }
     const { profiles, folders } = await this.options();
-    const rootFolderPath = this.#config.sonarrRootFolder || folders[0]?.path;
+    const rootFolderPath = this.#config.sonarrRootFolder || chooseFolder(folders, libraries);
     const qualityProfileId =
       (language ? this.#config.sonarrLanguages[language] : undefined) || this.#config.sonarrProfileId || profiles[0]?.id;
     if (!rootFolderPath || qualityProfileId === undefined) {
