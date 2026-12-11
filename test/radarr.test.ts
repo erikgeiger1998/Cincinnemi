@@ -228,3 +228,47 @@ test('series go to a TV show folder, never one inside the movie libraries', asyn
   assert.equal(chooseFolder([{ path: '/data/Filmek' }, { path: '/data/Sorozatok' }], named), '/data/Sorozatok');
   assert.equal(chooseFolder([{ path: '/data/Filmek' }, { path: '/data/Other' }], named), '/data/Other');
 });
+
+test('episodes saved in a movie folder are found and moved to the TV show folder', async () => {
+  const films = join(root, 'Filmek');
+  const shows = join(root, 'Sorozatok');
+  mkdirSync(join(films, 'The.Body.S01.1080p'), { recursive: true });
+  mkdirSync(shows);
+  writeFileSync(join(films, 'The.Body.S01.1080p', 'The.Body.S01E01.mkv'), 'a');
+  writeFileSync(join(films, 'The.Body.S01.1080p', 'The.Body.S01E02.mkv'), 'bb');
+  writeFileSync(join(films, 'Real Movie (2020).mkv'), 'film');
+  const realFilms = realpathSync(films);
+  const realShows = realpathSync(shows);
+  db.prepare("INSERT INTO libraries (kind, path) VALUES ('movies', ?)").run(realFilms);
+  db.prepare("INSERT INTO libraries (kind, path) VALUES ('shows', ?)").run(realShows);
+  const add = (key: string, file: string, bytes: number) =>
+    db.prepare("INSERT INTO items (kind, key, root, path, title, signature, added_at) VALUES ('movie', ?, ?, ?, ?, ?, 0)")
+      .run(key, realFilms, join(realFilms, file), key, `${bytes}:0`);
+  add('e1', 'The.Body.S01.1080p/The.Body.S01E01.mkv', 1);
+  add('e2', 'The.Body.S01.1080p/The.Body.S01E02.mkv', 2);
+  add('m1', 'Real Movie (2020).mkv', 4);
+
+  const asAdmin = { cookie, 'Content-Type': 'application/json' };
+  const seen = (await (await fetch(`${base}/api/storage/series`, { headers: asAdmin })).json()) as {
+    found: { key: string; title: string; episodes: number; folder: boolean }[]; target: string;
+  };
+  assert.equal(seen.found.length, 1);
+  assert.equal(seen.found[0]?.episodes, 2);
+  assert.equal(seen.found[0]?.folder, true);
+  assert.equal(seen.target, realShows);
+
+  const refused = await fetch(`${base}/api/storage/series`, {
+    method: 'POST', headers: asAdmin, body: JSON.stringify({ keys: [seen.found[0]!.key], to: films }),
+  });
+  assert.equal(refused.status, 400);
+
+  const moved = await fetch(`${base}/api/storage/series`, {
+    method: 'POST', headers: asAdmin, body: JSON.stringify({ keys: [seen.found[0]!.key], to: realShows }),
+  });
+  assert.equal(moved.status, 200, await moved.clone().text());
+  assert.equal(existsSync(join(realShows, 'The.Body.S01.1080p', 'The.Body.S01E02.mkv')), true);
+  assert.equal(existsSync(join(realFilms, 'The.Body.S01.1080p')), false);
+  assert.equal(existsSync(join(realFilms, 'Real Movie (2020).mkv')), true);
+  // The scan that follows a move is allowed to finish before the database closes.
+  await new Promise((done) => setTimeout(done, 1500));
+});

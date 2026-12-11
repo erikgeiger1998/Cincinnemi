@@ -30,6 +30,7 @@ import { createRouter } from './router.ts';
 import { Scanner } from './scanner.ts';
 import { applyStoredSettings } from './settings.ts';
 import { deleteFiles, planDeletion, READ_ONLY, storageReport } from './storage.ts';
+import { findMisfiled, moveMisfiled } from './misfiled.ts';
 import { needsConversion, readTextSubtitle, toWebVtt } from './subtitles.ts';
 import { matchByImdb, unmatchedWhere } from './tmdb.ts';
 import { describeTracks } from './tracks.ts';
@@ -1101,6 +1102,41 @@ export async function createApp(
       }
     }
     sendJson(res, 200, { ok: true, warning });
+  });
+
+  /** Episodes that sit in a movie library, and where they can go. */
+  adminOnly('GET', /^\/api\/storage\/series$/, ({ res }) => {
+    const shows = libraryFolders().shows;
+    // The folder Sonarr saves in comes first, when one of the TV show folders matches it.
+    const preferred = config.sonarrRootFolder
+      ? (shows.find((s) => isInside(config.sonarrRootFolder, [s]) || isInside(s, [config.sonarrRootFolder])) ?? null)
+      : null;
+    sendJson(res, 200, {
+      found: findMisfiled(db),
+      targets: shows,
+      target: preferred ?? shows[0] ?? null,
+    });
+  });
+
+  adminOnly('POST', /^\/api\/storage\/series$/, async ({ req, res }, user) => {
+    const body = await readJson(req, 512 * 1024);
+    const keys = Array.isArray(body.keys) ? body.keys.filter((k): k is string => typeof k === 'string') : [];
+    if (!keys.length || typeof body.to !== 'string') throw new HttpError(400, 'Choose what to move and where.');
+    const results = await moveMisfiled(db, keys, body.to);
+    let warning: string | null = null;
+    const moved = results.filter((r) => r.ok);
+    if (moved.length) {
+      if (sonarrConfigured(config)) {
+        // Sonarr is told, or it would look for the episodes again where it left them.
+        const told = await Promise.all(
+          moved.map((m) => sonarr.relocate(m.name, libraryFolders()).catch(() => null)),
+        );
+        if (told.includes(null)) warning = 'Moved, but Sonarr could not be told for some series. Update their folder in Sonarr.';
+      }
+      for (const m of moved) activity.log(user.id, 'move', m.title);
+      void scanner.scan();
+    }
+    sendJson(res, 200, { results, warning });
   });
 
   // ---- Request handling ----

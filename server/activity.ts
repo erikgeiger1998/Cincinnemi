@@ -9,7 +9,7 @@ const SILENT = 35_000;
 const ONLINE = 5 * 60_000;
 
 export type Action =
-  | 'signin' | 'search' | 'play' | 'download' | 'listed' | 'liked' | 'disliked' | 'request' | 'cancel' | 'delete';
+  | 'signin' | 'search' | 'play' | 'download' | 'listed' | 'liked' | 'disliked' | 'request' | 'cancel' | 'delete' | 'move';
 
 /** A short name for the device a request came from. */
 export function deviceName(req: IncomingMessage): string {

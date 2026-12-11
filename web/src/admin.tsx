@@ -20,6 +20,129 @@ type Doomed = { movie: Movie; plan?: Deletion; problem?: string };
 
 const named = (movie: Movie) => (movie.year ? `${movie.title} (${movie.year})` : movie.title);
 
+interface Misfiled {
+  key: string;
+  folder: boolean;
+  title: string;
+  from: string;
+  root: string;
+  episodes: number;
+  bytes: number;
+}
+
+/** Episodes that were saved in a movie folder, so they are read as movies; they can be moved to the TV show folder. */
+function SeriesInMovieFolders({ onMoved }: { onMoved: () => void }) {
+  const [list, setList] = useState<{ found: Misfiled[]; targets: string[]; target: string | null } | null>(null);
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [target, setTarget] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null);
+
+  const look = () => {
+    setBusy(true);
+    setMessage(null);
+    api<NonNullable<typeof list>>('/storage/series').then(
+      (answer) => {
+        setList(answer);
+        setChosen(new Set(answer.found.map((m) => m.key)));
+        setTarget(answer.target ?? '');
+      },
+      (e: Error) => setMessage({ text: e.message, failed: true }),
+    ).finally(() => setBusy(false));
+  };
+  const move = () => {
+    setBusy(true);
+    setAsking(false);
+    api<{ results: { title: string; ok: boolean; message?: string }[]; warning: string | null }>('/storage/series', {
+      body: { keys: [...chosen], to: target },
+    }).then(
+      ({ results, warning }) => {
+        const failed = results.filter((r) => !r.ok).map((r) => `${r.title}: ${r.message ? t(r.message) : ''}`);
+        setMessage({
+          text: [t('Moved: {count}', { count: results.filter((r) => r.ok).length }), ...failed, ...(warning ? [t(warning)] : [])].join(' · '),
+          failed: failed.length > 0 || Boolean(warning),
+        });
+        setList(null);
+        onMoved();
+      },
+      (e: Error) => setMessage({ text: e.message, failed: true }),
+    ).finally(() => setBusy(false));
+  };
+  const found = list?.found ?? [];
+  const toggle = (key: string) => {
+    const next = new Set(chosen);
+    if (!next.delete(key)) next.add(key);
+    setChosen(next);
+  };
+
+  return (
+    <section className="panel">
+      <h2>{t('Series in movie folders')}</h2>
+      <p className="muted">
+        {t('Episodes saved in a movie folder are read as movies. Look for them, and move them to your TV show folder. Sonarr is told about the new place.')}
+      </p>
+      <p>
+        <button className="button" disabled={busy} onClick={look}>
+          {busy && !list ? t('Looking…') : t('Look for series in movie folders')}
+        </button>
+      </p>
+      {list && !found.length && <p className="muted">{t('No series were found in the movie folders.')}</p>}
+      {found.length > 0 && (
+        <>
+          <ul className="libraries">
+            {found.map((m) => (
+              <li key={m.key}>
+                <label>
+                  <input type="checkbox" checked={chosen.has(m.key)} onChange={() => toggle(m.key)} />{' '}
+                  <strong>{m.title}</strong>
+                </label>
+                <small>
+                  <code>{m.from}</code> · {t('{count} episodes', { count: m.episodes })} · {size(m.bytes)}
+                </small>
+              </li>
+            ))}
+          </ul>
+          {list!.targets.length > 0 ? (
+            <>
+              <label>
+                {t('Move to')}
+                <select value={target} onChange={(e) => setTarget(e.target.value)}>
+                  {list!.targets.map((path) => (
+                    <option key={path} value={path}>
+                      {path}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p>
+                {asking ? (
+                  <>
+                    {t('Move {count} to {folder}?', { count: chosen.size, folder: target })}{' '}
+                    <button className="button danger" disabled={busy} onClick={move}>
+                      {t('Move')}
+                    </button>{' '}
+                    <button className="button" onClick={() => setAsking(false)}>
+                      {t('Cancel')}
+                    </button>
+                  </>
+                ) : (
+                  <button className="button" disabled={busy || !chosen.size || !target} onClick={() => setAsking(true)}>
+                    {t('Move to the TV show folder')}
+                  </button>
+                )}
+              </p>
+            </>
+          ) : (
+            <p className="error">{t('Add a TV show folder under Libraries first.')}</p>
+          )}
+        </>
+      )}
+      {message && <p className={message.failed ? 'error' : 'muted'} role="status">{message.text}</p>}
+    </section>
+  );
+}
+
 export function StorageSettings() {
   const { data, error, reload } = useApi<StorageReport>('/storage');
   const [text, setText] = useState('');
@@ -103,6 +226,7 @@ export function StorageSettings() {
 
   return (
     <>
+      <SeriesInMovieFolders onMoved={reload} />
       <section className="panel">
         <h2>{t('Disk space')}</h2>
         {data.disks.length === 0 && <p className="muted">{t('No libraries yet.')}</p>}
@@ -277,6 +401,7 @@ const ACTIONS: Record<string, () => string> = {
   request: () => t('Requested'),
   cancel: () => t('Cancelled the request for'),
   delete: () => t('Deleted from the disk'),
+  move: () => t('Moved to the TV show folder'),
 };
 
 export function ActivitySettings() {

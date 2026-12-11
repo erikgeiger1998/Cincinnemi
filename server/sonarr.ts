@@ -188,6 +188,25 @@ export class Sonarr {
     await this.#call(`/series/${id}?deleteFiles=false`, { method: 'DELETE' });
   }
 
+  /**
+   * Tells Sonarr that a series moved: it keeps tracking the folder it knew, and would download
+   * every episode again if the files vanished from it. Resolves to whether Sonarr knew the series.
+   */
+  async relocate(folderName: string, libraries: { movies: string[]; shows: string[] }): Promise<boolean> {
+    const all = await this.#call<SonarrApiSeries[]>('/series');
+    const series = (Array.isArray(all) ? all : []).find(
+      (s) => s.id && s.path && norm(s.path).split('/').pop()!.toLowerCase() === folderName.toLowerCase(),
+    );
+    if (!series) return false;
+    const { folders } = await this.options();
+    const root = this.#config.sonarrRootFolder || chooseFolder(folders, libraries);
+    if (!root || isInside(series.path!, [root])) return false;
+    const path = `${norm(root)}/${folderName}`;
+    await this.#call(`/series/${series.id}?moveFiles=false`, { method: 'PUT', body: { ...series, path, rootFolderPath: root } });
+    await this.#call('/command', { method: 'POST', body: { name: 'RescanSeries', seriesId: series.id } });
+    return true;
+  }
+
   /** What an administrator can choose between. */
   async options(): Promise<{ profiles: { id: number; name: string }[]; folders: { path: string }[] }> {
     const [profiles, folders] = await Promise.all([

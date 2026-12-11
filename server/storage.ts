@@ -104,7 +104,7 @@ async function ownFolder(folder: string, video: string): Promise<string[] | null
 }
 
 /** The film's own file and the files named after it, when it shares a folder with others. */
-async function besideFiles(video: string): Promise<string[]> {
+export async function besideFiles(video: string): Promise<string[]> {
   const folder = dirname(video);
   const entries = (await readdir(folder, { withFileTypes: true })).filter((entry) => entry.isFile());
   const stemOf = (name: string) => basename(name, extname(name));

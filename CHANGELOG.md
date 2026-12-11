@@ -3,6 +3,9 @@
 ## Unreleased
 
 Added
+- Settings → Storage: finds episodes that were saved in a movie folder (and so show up as movies),
+  and moves them to a TV show folder, such as Sorozatok, after showing what goes. Sonarr is told
+  about the new place. The server needs write access to the media for this
 - Discover also browses TV shows, for Sonarr, with the same filters as movies (genre, year,
   original language). A selector chooses movies, TV shows or both mixed together
 - Sonarr: searching also lists series from Sonarr. Choosing one adds it with every season, the
