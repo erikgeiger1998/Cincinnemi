@@ -2,6 +2,10 @@
 library;
 
 const _translations = <String, (String, String)>{
+  'Type': ('Típus', 'Tip'),
+  'Movies and TV shows': ('Filmek és sorozatok', 'Filme și seriale'),
+  'Movies': ('Filmek', 'Filme'),
+  'TV shows': ('Sorozatok', 'Seriale'),
   'Get more series': ('További sorozatok beszerzése', 'Obține mai multe seriale'),
   'Fetch this series': ('Sorozat letöltése', 'Descarcă acest serial'),
   'Search for a movie or a series and choose it to request it.': ('Keress egy filmet vagy sorozatot, és válaszd ki a kéréséhez.', 'Caută un film sau un serial și alege-l pentru a-l solicita.'),

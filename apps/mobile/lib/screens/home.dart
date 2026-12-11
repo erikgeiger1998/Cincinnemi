@@ -112,7 +112,7 @@ class _HomeScreenState extends State<HomeScreen> {
               : PosterGrid(api: api, items: items, onOpen: _open),
         ),
       ),
-      4 => DiscoverScreen(key: ValueKey(_radarr), api: api, browse: _radarr),
+      4 => DiscoverScreen(api: api),
       _ => _ProfilePage(session: session),
     };
     final wide = MediaQuery.sizeOf(context).width >= 700;
@@ -122,7 +122,7 @@ class _HomeScreenState extends State<HomeScreen> {
       1: DockEntry(label: tr('Search'), glyph: Glyph.search),
       2: DockEntry(label: tr('My list'), glyph: Glyph.list),
       3: DockEntry(label: user.name, picture: Avatar(user.avatar, size: 25)),
-      4: DockEntry(label: tr(_radarr ? 'Discover' : 'Requests'), glyph: Glyph.down),
+      4: DockEntry(label: tr('Discover'), glyph: Glyph.down),
     };
     final requesting = _radarr || _sonarr;
     final order = [0, 1, if (requesting) 4, 2, 3];

@@ -119,8 +119,11 @@ Widget _pill(String label, VoidCallback tap, {bool on = false}) => Pressable(
 
 /// A movie that can be asked of Radarr, or a series that can be asked of Sonarr.
 class RequestMovie {
-  RequestMovie(Map<String, dynamic> json, {this.series = false})
-    : id = json[series ? 'tvdbId' : 'tmdbId'] as int,
+  RequestMovie(Map<String, dynamic> json, {bool series = false})
+    : series = series || json['series'] == true,
+      // Browsing knows a series by its TMDB number; searching, by TheTVDB's.
+      byTmdb = json['tvdbId'] == null,
+      id = (json['tvdbId'] ?? json['tmdbId']) as int,
       title = json['title'] as String,
       year = json['year'] as int?,
       poster = json['poster'] as String?,
@@ -128,6 +131,7 @@ class RequestMovie {
       downloaded = json['downloaded'] == true,
       inLibrary = json['inLibrary'] == true;
   final bool series;
+  final bool byTmdb;
   final int id;
   final String title;
   final int? year;
@@ -157,7 +161,7 @@ class _RequestTileState extends State<RequestTile> {
     setState(() => _state = 'busy');
     try {
       await widget.api.post(movie.series ? '/api/sonarr/add' : '/api/radarr/add', {
-        movie.series ? 'tvdbId' : 'tmdbId': movie.id,
+        movie.series && !movie.byTmdb ? 'tvdbId' : 'tmdbId': movie.id,
         'title': movie.title,
         'year': movie.year,
         'poster': movie.poster,
@@ -257,6 +261,9 @@ class _BrowseState extends State<_Browse> {
   final _movies = <RequestMovie>[];
   List<(int, String)> _genres = [];
   List<String> _languages = [];
+  List<String> _seriesLanguages = [];
+  List<String> _types = [];
+  String? _type;
   String _mode = 'recommended';
   int? _genre;
   String? _original;
@@ -303,6 +310,7 @@ class _BrowseState extends State<_Browse> {
     setState(() {});
     try {
       final query = {
+        'type': ?_type,
         'browse': _mode,
         'page': '${_page + 1}',
         if (_genre != null) 'genre': '$_genre',
@@ -323,7 +331,10 @@ class _BrowseState extends State<_Browse> {
             ((g as Map)['id'] as int, g['name'] as String),
         ];
         _languages = [for (final l in answer['languages'] as List) l as String];
-        _movies.addAll(fresh.where((m) => !_movies.any((o) => o.id == m.id)));
+        _seriesLanguages = [for (final l in (answer['seriesLanguages'] ?? []) as List) l as String];
+        _types = [for (final t in (answer['types'] ?? []) as List) t as String];
+        _type ??= answer['type'] as String?;
+        _movies.addAll(fresh.where((m) => !_movies.any((o) => o.id == m.id && o.series == m.series)));
         _more = answer['more'] == true;
         _page++;
         _error = null;
@@ -346,6 +357,29 @@ class _BrowseState extends State<_Browse> {
       scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.symmetric(horizontal: 18),
       children: [
+        if (_types.length > 1) ...[
+          _pill(
+            tr(switch (_type) {
+              'movie' => 'Movies',
+              'tv' => 'TV shows',
+              _ => 'Movies and TV shows',
+            }),
+            () => showChoices(context, tr('Type'), [
+              for (final (key, label) in [
+                for (final t in _types)
+                  (t, switch (t) { 'movie' => 'Movies', 'tv' => 'TV shows', _ => 'Movies and TV shows' }),
+              ])
+                (tr(label), key == _type, () {
+                  _type = key;
+                  // Genres differ between movies and TV shows.
+                  _genre = null;
+                  _restart();
+                }),
+            ]),
+            on: true,
+          ),
+          const SizedBox(width: 8),
+        ],
         _pill(
           tr(_modes.firstWhere((m) => m.$1 == _mode).$2),
           () => showChoices(context, tr('Show'), [
@@ -442,7 +476,12 @@ class _BrowseState extends State<_Browse> {
                 itemBuilder: (_, i) =>
                     i == _movies.length
                     ? const Padding(padding: EdgeInsets.all(20), child: BulbLoader())
-                    : RequestTile(api: widget.api, movie: _movies[i], languages: _languages),
+                    : RequestTile(
+                        key: ValueKey('${_movies[i].series ? 's' : 'm'}${_movies[i].id}'),
+                        api: widget.api,
+                        movie: _movies[i],
+                        languages: _movies[i].series ? _seriesLanguages : _languages,
+                      ),
               ),
       ),
     ],
