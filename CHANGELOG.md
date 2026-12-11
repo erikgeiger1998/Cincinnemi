@@ -25,6 +25,9 @@ Added
   library shows its page, with Download, then the progress, then Play
 
 Fixed
+- On graphics cards that cannot scale 10-bit video (most 4K films), conversion no longer drops
+  straight to the processor: it tries the card for decoding and encoding with the processor only
+  scaling, then the card for encoding only, and remembers what worked for each film
 - A requested series is saved in a TV show folder of Sonarr, not one inside the movie libraries,
   where its episodes would be read as movies (folders are matched by name too, such as Sorozatok and Filmek); the Requests page warns when that has happened
 - A series' year is no longer written twice in its name

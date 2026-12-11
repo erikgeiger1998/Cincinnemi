@@ -15,7 +15,13 @@ export interface Hardware {
 }
 
 /** How video is converted: on the processor, or on the graphics card. */
-export type Encoder = 'software' | 'vaapi' | 'vaapi-hdr' | 'nvenc' | 'qsv' | 'amf';
+/**
+ * vaapi: the card decodes, scales and encodes. vaapi-hdr: the same, with tone mapping.
+ * vaapi-dl: the card decodes and encodes, the processor only scales. vaapi-soft: the processor
+ * decodes and scales, the card encodes. Some cards cannot scale 10-bit video (most 4K films), so
+ * the later ones keep the work off the processor as far as the card allows.
+ */
+export type Encoder = 'software' | 'vaapi' | 'vaapi-hdr' | 'vaapi-dl' | 'vaapi-soft' | 'nvenc' | 'qsv' | 'amf';
 
 /** What each Windows card maker calls its encoder, in the order they are tried. */
 const WINDOWS_CARDS: { kind: Kind; encoder: string; name: string }[] = [
@@ -84,7 +90,9 @@ export function encoderOrder(hardware: Hardware, hdr: boolean): Encoder[] {
   if (!hardware.available) return ['software'];
   const kind = hardware.kind ?? 'vaapi';
   if (kind !== 'vaapi') return [kind, 'software'];
-  return hdr ? ['vaapi-hdr', 'vaapi', 'software'] : ['vaapi', 'software'];
+  return hdr
+    ? ['vaapi-hdr', 'vaapi', 'vaapi-dl', 'vaapi-soft', 'software']
+    : ['vaapi', 'vaapi-dl', 'vaapi-soft', 'software'];
 }
 
 /** FFmpeg arguments that go before the input. */
@@ -92,6 +100,7 @@ export function deviceArgs(encoder: Encoder, device: string): string[] {
   if (encoder === 'software') return [];
   // On Windows the card decodes too when it can, and the frames come back to the encoder.
   if (encoder === 'nvenc' || encoder === 'qsv' || encoder === 'amf') return ['-hwaccel', 'auto'];
+  if (encoder === 'vaapi-soft') return ['-init_hw_device', `vaapi=va:${device}`, '-filter_hw_device', 'va'];
   return ['-init_hw_device', `vaapi=va:${device}`, '-filter_hw_device', 'va', '-hwaccel', 'vaapi',
     '-hwaccel_device', 'va', '-hwaccel_output_format', 'vaapi'];
 }
@@ -116,6 +125,9 @@ export function videoArgs(encoder: Encoder, quality: { height: number; crf: numb
     return ['-vf', `${scale},format=yuv420p`, '-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'vbr_peak',
       '-b:v', `${Math.max(1, Math.round(bitrate * 0.75))}M`, ...limits];
   }
+  const encode = ['-c:v', 'h264_vaapi', '-b:v', `${Math.max(1, Math.round(bitrate * 0.75))}M`, ...limits];
+  if (encoder === 'vaapi-dl') return ['-vf', `hwdownload,format=p010le|nv12,${scale},format=nv12,hwupload`, ...encode];
+  if (encoder === 'vaapi-soft') return ['-vf', `${scale},format=nv12,hwupload`, ...encode];
   // Frames decoded on the card pass straight through; others are uploaded first.
   const prepare =
     encoder === 'vaapi-hdr'

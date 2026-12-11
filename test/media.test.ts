@@ -10,7 +10,7 @@ import { createApp } from '../server/app.ts';
 import { loadConfig } from '../server/config.ts';
 import { openDatabase } from '../server/db.ts';
 import { attachment, copyArgs } from '../server/downloads.ts';
-import { detectHardware, encoderOrder, videoArgs } from '../server/hardware.ts';
+import { detectHardware, deviceArgs, encoderOrder, videoArgs } from '../server/hardware.ts';
 import { probe } from '../server/media.ts';
 import { hlsArgs, Transcoder } from '../server/playback.ts';
 import { chooseBackdrop, chooseLogo, chooseTrailer } from '../server/tmdb.ts';
@@ -50,8 +50,14 @@ test('the best trailer is an official one in the viewer’s language', () => {
 test('conversion arguments for the processor and the graphics card', () => {
   const working = { available: true, message: '' };
   assert.deepEqual(encoderOrder({ available: false, message: '' }, true), ['software']);
-  assert.deepEqual(encoderOrder(working, false), ['vaapi', 'software']);
-  assert.deepEqual(encoderOrder(working, true), ['vaapi-hdr', 'vaapi', 'software']);
+  assert.deepEqual(encoderOrder(working, false), ['vaapi', 'vaapi-dl', 'vaapi-soft', 'software']);
+  assert.deepEqual(encoderOrder(working, true), ['vaapi-hdr', 'vaapi', 'vaapi-dl', 'vaapi-soft', 'software']);
+  // A card that cannot scale 10-bit video still encodes: the processor only scales (and decodes).
+  const soft = videoArgs('vaapi-soft', { height: 1080, crf: 22, bitrate: 8 }).join(' ');
+  assert.match(soft, /scale=.*format=nv12,hwupload.*h264_vaapi/);
+  assert.ok(!soft.includes('scale_vaapi'));
+  assert.deepEqual(deviceArgs('vaapi-soft', '/dev/dri/renderD128').includes('-hwaccel'), false);
+  assert.match(videoArgs('vaapi-dl', { height: 1080, crf: 22, bitrate: 8 }).join(' '), /hwdownload.*hwupload.*h264_vaapi/);
   assert.ok(videoArgs('software', { height: 720, crf: 23, bitrate: 4 }).includes('libx264'));
   assert.match(videoArgs('vaapi-hdr', { height: 1080, crf: 22, bitrate: 8 }).join(' '), /tonemap_vaapi.*h264_vaapi/);
 

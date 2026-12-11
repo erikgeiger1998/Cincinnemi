@@ -48,7 +48,7 @@ describe('running on a Windows computer', () => {
   test('each card has its own conversion, with the processor as the fallback', () => {
     assert.deepEqual(encoderOrder({ available: true, kind: 'nvenc', message: '' }, false), ['nvenc', 'software']);
     assert.deepEqual(encoderOrder({ available: true, kind: 'amf', message: '' }, true), ['amf', 'software']);
-    assert.deepEqual(encoderOrder({ available: true, message: '' }, false), ['vaapi', 'software'], 'Linux as before');
+    assert.deepEqual(encoderOrder({ available: true, message: '' }, false), ['vaapi', 'vaapi-dl', 'vaapi-soft', 'software']);
     const quality = { height: 720, crf: 23, bitrate: 4 };
     for (const [encoder, name] of [['nvenc', 'h264_nvenc'], ['qsv', 'h264_qsv'], ['amf', 'h264_amf']] as const) {
       const args = videoArgs(encoder, quality);

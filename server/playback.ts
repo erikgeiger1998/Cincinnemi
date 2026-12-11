@@ -224,6 +224,8 @@ export class Transcoder {
   #timers: NodeJS.Timeout[];
   /** Conversions being prepared: true when they convert video. */
   #starting = new Set<{ convertsVideo: boolean }>();
+  /** The way of converting that last worked for each film. */
+  #worked = new Map<number, Encoder>();
   #tidying = false;
 
   constructor(
@@ -281,7 +283,12 @@ export class Transcoder {
         copyVideo && position > 0
           ? await copyStart(this.#config, item.path, position).catch(() => position)
           : position;
-      const order: Encoder[] = copyVideo ? ['software'] : encoderOrder(this.#hardware(), item.hdr === true);
+      const wanted = encoderOrder(this.#hardware(), item.hdr === true);
+      // What worked for this film before goes first, so a card that cannot do it all is not tried again each time.
+      const worked = this.#worked.get(item.id);
+      const order: Encoder[] = copyVideo
+        ? ['software']
+        : worked && wanted.includes(worked) ? [worked, ...wanted.filter((e) => e !== worked)] : wanted;
       for (const encoder of order) {
         const id = randomBytes(18).toString('base64url');
         const dir = join(this.#root, id);
@@ -318,7 +325,10 @@ export class Transcoder {
           }
           await new Promise((resolve) => setTimeout(resolve, 100));
         }
-        if (ready) return { sessionId: id, start, accelerated: !copyVideo && encoder !== 'software' };
+        if (ready) {
+          if (!copyVideo) this.#worked.set(item.id, encoder);
+          return { sessionId: id, start, accelerated: !copyVideo && encoder !== 'software' };
+        }
         const replaced = !this.#sessions.has(id);
         if (!replaced) this.#starting.add(reservation);
         await this.stop(id);
