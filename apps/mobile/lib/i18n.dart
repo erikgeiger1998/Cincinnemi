@@ -2,6 +2,9 @@
 library;
 
 const _translations = <String, (String, String)>{
+  'Released for': ('Kiadva ennek', 'Lansat pentru'),
+  'Released anywhere': ('Bárhol kiadva', 'Lansat oriunde'),
+  'Released for: {language}': ('Kiadva: {language}', 'Lansat pentru: {language}'),
   'Type': ('Típus', 'Tip'),
   'Movies and TV shows': ('Filmek és sorozatok', 'Filme și seriale'),
   'Movies': ('Filmek', 'Filme'),

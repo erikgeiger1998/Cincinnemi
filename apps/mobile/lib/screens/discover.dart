@@ -267,6 +267,7 @@ class _BrowseState extends State<_Browse> {
   String _mode = 'recommended';
   int? _genre;
   String? _original;
+  String? _market;
   int? _from;
   int? _to;
   int _page = 0;
@@ -315,6 +316,7 @@ class _BrowseState extends State<_Browse> {
         'page': '${_page + 1}',
         if (_genre != null) 'genre': '$_genre',
         'original': ?_original,
+        'market': ?_market,
         if (_from != null) 'from': '$_from',
         if (_to != null) 'to': '$_to',
       };
@@ -423,6 +425,24 @@ class _BrowseState extends State<_Browse> {
               }),
           ]),
           on: _original != null,
+        ),
+        const SizedBox(width: 8),
+        _pill(
+          _market == null
+              ? tr('Released anywhere')
+              : tr('Released for: {language}', {'language': _languageName(_market!)}),
+          () => showChoices(context, tr('Released for'), [
+            (tr('Released anywhere'), _market == null, () {
+              _market = null;
+              _restart();
+            }),
+            for (final code in _originals)
+              (_languageName(code), code == _market, () {
+                _market = code;
+                _restart();
+              }),
+          ]),
+          on: _market != null,
         ),
         const SizedBox(width: 8),
         _pill(
