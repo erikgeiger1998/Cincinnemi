@@ -62,6 +62,11 @@ export interface ServerSettings {
   radarrLanguages: Record<string, number>;
   radarrMaxGb: number;
   radarrAvailability: 'announced' | 'inCinemas' | 'released';
+  sonarrUrl: string;
+  sonarrKeySet: boolean;
+  sonarrProfileId: number;
+  sonarrRootFolder: string;
+  sonarrLanguages: Record<string, number>;
   tmdbLanguage: string;
   subtitleEncoding: string;
   maxTranscodes: number;
@@ -83,6 +88,39 @@ export interface RadarrMovie {
   requested: boolean;
   downloaded: boolean;
   inLibrary: boolean;
+}
+
+export interface SonarrSeries {
+  tvdbId: number;
+  title: string;
+  year: number | null;
+  overview: string | null;
+  poster: string | null;
+  genres?: string[];
+  requested: boolean;
+  downloaded: boolean;
+  inLibrary: boolean;
+}
+
+export interface SonarrRequest {
+  tvdbId: number;
+  title: string;
+  year: number | null;
+  poster: string | null;
+  requestedAt: number;
+  language: string | null;
+  by: string | null;
+  /** Set once some of the series is in the library. */
+  itemId: number | null;
+  warning?: string | null;
+  progress: {
+    state: 'ready' | 'searching' | 'downloading' | 'importing' | 'downloaded' | 'problem' | 'removed';
+    percent?: number;
+    timeLeft?: string;
+    message?: string;
+    have?: number;
+    total?: number;
+  } | null;
 }
 
 /** A movie that is not in the library yet. */

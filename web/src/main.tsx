@@ -11,6 +11,7 @@ import { Rail } from './rail.tsx';
 import { ProfileMenu, ProfilesPage, SignInPage } from './profiles.tsx';
 import { SettingsPage } from './settings.tsx';
 import { inStoreApp } from './store.ts';
+import { useRequesting } from './requesting.ts';
 import './styles.css';
 import { enableTelevision, isTelevision, onTelevision } from './tv.ts';
 
@@ -36,7 +37,7 @@ function Nav({ url, children }: { url: URL; children: ReactNode }) {
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
-  const radarrOn = useApi<{ enabled: boolean }>('/radarr/requests').data?.enabled && !inStoreApp();
+  const requesting = useRequesting();
   const link = (to: string, label: string) => (
     <Link to={to} aria-current={path === to ? 'page' : undefined}>
       {label}
@@ -56,8 +57,8 @@ function Nav({ url, children }: { url: URL; children: ReactNode }) {
         {link('/movies', t('Movies'))}
         {link('/shows', t('TV shows'))}
         {link('/my-list', t('My list'))}
-        {radarrOn && link('/discover', t('Discover'))}
-        {radarrOn && link('/requests', t('Requests'))}
+        {requesting.movies && link('/discover', t('Discover'))}
+        {requesting.any && link('/requests', t('Requests'))}
       </div>
       <button
         className="surprise"

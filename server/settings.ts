@@ -14,11 +14,14 @@ const FIELDS = {
   radarrKey: (v: unknown) => typeof v === 'string' && /^[\w.-]{0,200}$/.test(v),
   radarrProfileId: (v: unknown) => isWhole(v, 0, 100_000),
   radarrRootFolder: (v: unknown) => typeof v === 'string' && v.length <= 500,
-  radarrLanguages: (v: unknown) =>
-    typeof v === 'object' && v !== null && !Array.isArray(v) &&
-    Object.entries(v).every(([code, id]) => LANGUAGE_CODES.includes(code) && isWhole(id, 1, 100_000)),
+  radarrLanguages: (v: unknown) => isLanguageProfiles(v),
   radarrMaxGb: (v: unknown) => isWhole(v, 0, 500),
   radarrAvailability: (v: unknown) => v === 'announced' || v === 'inCinemas' || v === 'released',
+  sonarrUrl: (v: unknown) => typeof v === 'string' && (v === '' || /^https?:\/\/[^\s]{1,300}$/.test(v)),
+  sonarrKey: (v: unknown) => typeof v === 'string' && /^[\w.-]{0,200}$/.test(v),
+  sonarrProfileId: (v: unknown) => isWhole(v, 0, 100_000),
+  sonarrRootFolder: (v: unknown) => typeof v === 'string' && v.length <= 500,
+  sonarrLanguages: (v: unknown) => isLanguageProfiles(v),
   tmdbLanguage: (v: unknown) => typeof v === 'string' && /^[a-z]{2}(-[A-Z]{2})?$/.test(v),
   subtitleEncoding: (v: unknown) => typeof v === 'string' && isEncoding(v),
   maxTranscodes: (v: unknown) => isWhole(v, 1, 32),
@@ -41,6 +44,11 @@ const MESSAGES: Record<Field, string> = {
   radarrLanguages: 'Choose a profile for each language.',
   radarrMaxGb: 'The largest file size must be from 0 to 500 gigabytes.',
   radarrAvailability: 'Choose when Radarr may start looking.',
+  sonarrUrl: 'Write the Sonarr address like http://localhost:8989.',
+  sonarrKey: 'That does not look like a Sonarr key.',
+  sonarrProfileId: 'Choose one of the quality profiles from Sonarr.',
+  sonarrRootFolder: 'That folder is too long.',
+  sonarrLanguages: 'Choose a profile for each language.',
   tmdbLanguage: 'Write the language like en-US or hu-HU.',
   subtitleEncoding: 'That subtitle encoding is not known.',
   maxTranscodes: 'Video conversions must be a number from 1 to 32.',
@@ -53,6 +61,13 @@ const MESSAGES: Record<Field, string> = {
 
 const isWhole = (v: unknown, min: number, max: number) =>
   Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+
+function isLanguageProfiles(v: unknown): boolean {
+  return (
+    typeof v === 'object' && v !== null && !Array.isArray(v) &&
+    Object.entries(v).every(([code, id]) => LANGUAGE_CODES.includes(code) && isWhole(id, 1, 100_000))
+  );
+}
 
 function isEncoding(name: string): boolean {
   try {
@@ -95,6 +110,11 @@ export const publicSettings = (config: Config) => ({
   radarrAvailability: config.radarrAvailability,
   radarrMaxGb: config.radarrMaxGb,
   radarrLanguages: config.radarrLanguages,
+  sonarrUrl: config.sonarrUrl,
+  sonarrKeySet: Boolean(config.sonarrKey),
+  sonarrProfileId: config.sonarrProfileId,
+  sonarrRootFolder: config.sonarrRootFolder,
+  sonarrLanguages: config.sonarrLanguages,
   tmdbLanguage: config.tmdbLanguage,
   subtitleEncoding: config.subtitleEncoding,
   maxTranscodes: config.maxTranscodes,

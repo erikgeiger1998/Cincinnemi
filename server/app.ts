@@ -25,6 +25,7 @@ import {
 } from './playback.ts';
 import { BROWSES, Discover, type Browse } from './discover.ts';
 import { POSTER_PATH, proxiedPoster, Radarr, radarrConfigured, type Progress } from './radarr.ts';
+import { SERIES_POSTER_PATH, seriesPosterSource, Sonarr, sonarrConfigured, type SeriesProgress } from './sonarr.ts';
 import { createRouter } from './router.ts';
 import { Scanner } from './scanner.ts';
 import { applyStoredSettings } from './settings.ts';
@@ -510,6 +511,167 @@ export async function createApp(
     );
     activity.log(user.id, 'request', String(title ?? '').slice(0, 200) || `#${tmdbId}`);
     void watchRadarr();
+    sendJson(res, 200, { ok: true });
+  });
+
+  // ---- Sonarr: request a series, and its episodes appear in the library as they download ----
+
+  const sonarr = new Sonarr(config, options.fetch);
+  let seenEpisodes = -1;
+  const watchSonarr = async () => {
+    if (!sonarrConfigured(config)) return;
+    try {
+      const count = await sonarr.downloaded();
+      // Any new episode, requested here or added in Sonarr itself, is read into the library.
+      if (seenEpisodes >= 0 && count !== seenEpisodes) void scanner.scan();
+      seenEpisodes = count;
+    } catch {
+      /* Sonarr may be down; try again next time. */
+    }
+  };
+  let sonarrTimer: NodeJS.Timeout | undefined;
+
+  /** The library's copy of a series: by its TMDB or IMDb number, or else by its name and year. */
+  const libraryShow = (show: { tmdbId: number | null; imdbId: string | null; title: string; year: number | null }) =>
+    (
+      db
+        .prepare(
+          `SELECT id FROM items WHERE kind = 'show'
+             AND (tmdb_id = ? OR imdb_id = ? OR (fold(title) = fold(?) AND (year IS NULL OR year = ?)))
+           LIMIT 1`,
+        )
+        .get(show.tmdbId, show.imdbId, show.title, show.year) as { id: number } | undefined
+    )?.id ?? null;
+
+  signedIn('GET', /^\/api\/sonarr\/search$/, async ({ res, url }, user) => {
+    const languages = Object.keys(config.sonarrLanguages);
+    if (!sonarrConfigured(config)) return sendJson(res, 200, { enabled: false, languages: [], series: [] });
+    const text = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
+    if (!text) return sendJson(res, 200, { enabled: true, languages, series: [] });
+    // Counted apart from Radarr's, as one search asks both.
+    if (!searches.allow(`sonarr|${user.id}`)) throw new HttpError(429, 'Too many searches. Try again in a few minutes.');
+    const series = (await sonarr.lookup(text)).map((s) => ({ ...s, inLibrary: libraryShow(s) !== null }));
+    sendJson(res, 200, { enabled: true, languages, series });
+  });
+
+  const seriesPosters = new Map<string, Buffer>();
+  signedIn('GET', /^\/api\/sonarr\/poster$/, async ({ res, url }) => {
+    const path = url.searchParams.get('p') ?? '';
+    if (!SERIES_POSTER_PATH.test(path)) throw new HttpError(400, 'Not a poster.');
+    let body = seriesPosters.get(path);
+    if (!body) {
+      let answer: Response;
+      try {
+        answer = await (options.fetch ?? fetch)(seriesPosterSource(path), { signal: AbortSignal.timeout(10_000) });
+      } catch {
+        throw new HttpError(502, 'The poster cannot be loaded.');
+      }
+      if (!answer.ok) throw new HttpError(404, 'No such poster.');
+      body = Buffer.from(await answer.arrayBuffer());
+      if (seriesPosters.size >= 100) seriesPosters.delete(seriesPosters.keys().next().value!);
+      seriesPosters.set(path, body);
+    }
+    res.writeHead(200, {
+      'Content-Type': path.endsWith('.png') ? 'image/png' : 'image/jpeg',
+      'Content-Length': body.length,
+      'Cache-Control': 'private, max-age=604800',
+    });
+    res.end(body);
+  });
+
+  adminOnly('GET', /^\/api\/sonarr\/options$/, async ({ res }) => {
+    const version = await sonarr.test();
+    sendJson(res, 200, { version, ...(await sonarr.options()) });
+  });
+
+  signedIn('GET', /^\/api\/sonarr\/requests$/, async ({ res }, user) => {
+    if (!sonarrConfigured(config)) return sendJson(res, 200, { enabled: false, requests: [] });
+    const rows = db
+      .prepare(
+        `SELECT r.tvdb_id, r.tmdb_id, r.imdb_id, r.title, r.year, r.poster, r.requested_at, r.language,
+                COALESCE(u.display_name, u.username) AS asked_by
+         FROM sonarr_requests r LEFT JOIN users u ON u.id = r.user_id
+         WHERE (? = 1 OR r.user_id = ?) ORDER BY r.requested_at DESC LIMIT 100`,
+      )
+      .all(user.isAdmin ? 1 : 0, user.id) as {
+        tvdb_id: number; tmdb_id: number | null; imdb_id: string | null; title: string; year: number | null;
+        poster: string | null; requested_at: number; language: string | null; asked_by: string | null;
+      }[];
+    let progress = new Map<number, SeriesProgress>();
+    let problem: string | null = null;
+    try {
+      progress = await sonarr.progress();
+    } catch (error) {
+      problem = error instanceof HttpError ? error.message : 'Sonarr cannot be reached.';
+    }
+    sendJson(res, 200, {
+      enabled: true,
+      problem,
+      requests: rows.map((r) => {
+        const itemId = libraryShow({ tmdbId: r.tmdb_id, imdbId: r.imdb_id, title: r.title, year: r.year });
+        const now = progress.get(r.tvdb_id);
+        // A series is ready once every episode that has aired is here.
+        const state = now?.state === 'downloaded' && itemId ? 'ready' : now?.state;
+        return {
+          tvdbId: r.tvdb_id, title: r.title, year: r.year, poster: r.poster,
+          requestedAt: r.requested_at, language: r.language, by: r.asked_by, itemId,
+          progress: now
+            ? { state, percent: now.percent, timeLeft: now.timeLeft, message: now.message, have: now.have, total: now.total }
+            : problem ? null : { state: 'removed' },
+          warning:
+            !itemId && now && now.have > 0
+              ? `Sonarr saved it in ${now.folder ?? 'its folder'}. If it does not appear soon, make sure that folder is inside one of your TV show libraries.`
+              : null,
+        };
+      }),
+    });
+  });
+
+  /** A series request its owner made, or any for an administrator. */
+  const ownSeries = (user: User, id: string | undefined) => {
+    const row = db.prepare('SELECT tvdb_id, user_id, language, title FROM sonarr_requests WHERE tvdb_id = ?').get(Number(id)) as
+      | { tvdb_id: number; user_id: number | null; language: string | null; title: string }
+      | undefined;
+    if (!row) throw new HttpError(404, 'That request no longer exists.');
+    if (!user.isAdmin && row.user_id !== user.id) throw new HttpError(403, 'Only the person who asked can change a request.');
+    return row;
+  };
+
+  signedIn('DELETE', /^\/api\/sonarr\/requests\/(\d+)$/, async ({ res, params }, user) => {
+    const row = ownSeries(user, params[0]);
+    await sonarr.remove(row.tvdb_id);
+    activity.log(user.id, 'cancel', row.title);
+    db.prepare('DELETE FROM sonarr_requests WHERE tvdb_id = ?').run(row.tvdb_id);
+    sendJson(res, 200, { ok: true });
+  });
+
+  /** Asks Sonarr to look again, or adds the series again if it was taken out of Sonarr. */
+  signedIn('POST', /^\/api\/sonarr\/requests\/(\d+)\/retry$/, async ({ res, params }, user) => {
+    const row = ownSeries(user, params[0]);
+    if (!searches.allow(`sonarr-add|${user.id}`)) throw new HttpError(429, 'Too many requests. Try again in a few minutes.');
+    await sonarr.add(row.tvdb_id, row.language && row.language in config.sonarrLanguages ? row.language : undefined);
+    void watchSonarr();
+    sendJson(res, 200, { ok: true });
+  });
+
+  signedIn('POST', /^\/api\/sonarr\/add$/, async ({ req, res }, user) => {
+    const body = await readJson(req);
+    const { tvdbId } = body;
+    const wanted = typeof body.language === 'string' && body.language in config.sonarrLanguages ? body.language : undefined;
+    if (body.language !== undefined && body.language !== '' && !wanted) throw new HttpError(400, 'That language is not offered.');
+    if (!Number.isInteger(tvdbId) || (tvdbId as number) <= 0) throw new HttpError(400, 'Choose a series.');
+    if (!searches.allow(`sonarr-add|${user.id}`)) throw new HttpError(429, 'Too many requests. Try again in a few minutes.');
+    // What is saved comes from Sonarr, not from the browser.
+    const series = await sonarr.add(tvdbId as number, wanted);
+    db.prepare(
+      `INSERT OR IGNORE INTO sonarr_requests (tvdb_id, tmdb_id, imdb_id, title, year, poster, language, user_id, requested_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      series.tvdbId, series.tmdbId, series.imdbId, series.title, series.year, series.poster,
+      wanted ?? null, user.id, Date.now(),
+    );
+    activity.log(user.id, 'request', series.title);
+    void watchSonarr();
     sendJson(res, 200, { ok: true });
   });
 
@@ -1010,10 +1172,14 @@ export async function createApp(
       void watchRadarr();
       radarrTimer = setInterval(() => void watchRadarr(), 30_000);
       radarrTimer.unref();
+      void watchSonarr();
+      sonarrTimer = setInterval(() => void watchSonarr(), 30_000);
+      sonarrTimer.unref();
     },
     async close() {
       clearInterval(scanTimer);
       clearInterval(radarrTimer);
+      clearInterval(sonarrTimer);
       await transcoder.close();
       await downloads.close();
       await previews.close();

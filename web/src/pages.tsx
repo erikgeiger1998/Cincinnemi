@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type Card, type Collection, type Detail, type Home, type RadarrMovie, type RadarrRequest, type User } from './api.ts';
+import { useCallback, Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { api, type Card, type Collection, type Detail, type Home, type RadarrMovie, type RadarrRequest, type SonarrRequest, type SonarrSeries, type User } from './api.ts';
 import { Art, Facts, Hero, Icon, Link, ListButton, Notice, Row, Spinner, Tile } from './components.tsx';
 import { episodeCode, LANGUAGES, languageName, length, progressOf, timeLeft } from './format.ts';
 import { navigate, useApi } from './hooks.ts';
@@ -258,87 +258,117 @@ export function SearchPage({ query }: { query: string }) {
       )}
       {!data ? <Spinner /> : data.length ? <Grid items={data} /> : settled && <p className="muted">{t('No matches.')}</p>}
       {!inStoreApp() && <RadarrResults text={settled} />}
+      {!inStoreApp() && <SonarrResults text={settled} />}
     </main>
   );
 }
 
-/** Movies someone asked for, and how far each has come. */
+type AnyRequest = (RadarrRequest & { service: 'radarr' }) | (SonarrRequest & { service: 'sonarr' });
+
+interface Requests<T> {
+  enabled: boolean;
+  problem: string | null;
+  requests: T[];
+}
+
+/** Movies and series someone asked for, and how far each has come. */
 export function RequestsPage() {
-  const { data, error, reload } = useApi<{ enabled: boolean; problem: string | null; requests: RadarrRequest[] }>(
-    '/radarr/requests',
-  );
+  const movies = useApi<Requests<RadarrRequest>>('/radarr/requests');
+  const series = useApi<Requests<SonarrRequest>>('/sonarr/requests');
+  const { reload: reloadMovies } = movies;
+  const { reload: reloadSeries } = series;
+  const reload = useCallback(() => {
+    reloadMovies();
+    reloadSeries();
+  }, [reloadMovies, reloadSeries]);
   useEffect(() => {
     const timer = setInterval(reload, 10_000);
     return () => clearInterval(timer);
   }, [reload]);
-  const [notice, setNotice] = useState<{ id: number; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ key: string; text: string } | null>(null);
+  const error = movies.error || series.error;
   if (error) return <Failed error={error} retry={reload} />;
-  if (!data) return <Spinner />;
-  const act = (path: string, method: string) => {
-    const id = Number(path.split('/')[3]);
-    api(path, { method }).then(
+  if (!movies.data || !series.data) return <Spinner />;
+  const requests: AnyRequest[] = [
+    ...movies.data.requests.map((r) => ({ ...r, service: 'radarr' as const })),
+    ...series.data.requests.map((r) => ({ ...r, service: 'sonarr' as const })),
+  ].sort((a, b) => b.requestedAt - a.requestedAt);
+  const idOf = (r: AnyRequest) => (r.service === 'radarr' ? r.tmdbId : r.tvdbId);
+  const act = (r: AnyRequest, method: 'POST' | 'DELETE') => {
+    const key = `${r.service}-${idOf(r)}`;
+    api(`/${r.service}/requests/${idOf(r)}${method === 'POST' ? '/retry' : ''}`, { method }).then(
       () => {
-        setNotice({ id, text: method === 'POST' ? t('Radarr was asked to look again.') : '' });
+        const again = r.service === 'radarr' ? t('Radarr was asked to look again.') : t('Sonarr was asked to look again.');
+        setNotice({ key, text: method === 'POST' ? again : '' });
         reload();
       },
-      (e: Error) => setNotice({ id, text: e.message }),
+      (e: Error) => setNotice({ key, text: e.message }),
     );
   };
-  const describe = (r: RadarrRequest): string => {
+  const describe = (r: AnyRequest): string => {
     const p = r.progress;
     if (!p) return t('Status unknown');
+    const sonarr = r.service === 'sonarr';
     switch (p.state) {
       case 'ready': return t('In your library');
-      case 'importing': return t('Download finished. Radarr is moving it into place…');
+      case 'importing':
+        return sonarr ? t('Download finished. Sonarr is moving it into place…') : t('Download finished. Radarr is moving it into place…');
       case 'downloaded': return t('Downloaded, adding to your library…');
       case 'downloading': return `${t('Downloading')} ${p.percent ?? 0}%${p.timeLeft ? ` · ${p.timeLeft}` : ''}`;
       case 'problem': return `${t('Problem')}: ${p.message ?? ''}`;
-      case 'removed': return t('No longer in Radarr');
+      case 'removed': return sonarr ? t('No longer in Sonarr') : t('No longer in Radarr');
       default: return t('Found. Looking for a download…');
     }
   };
+  const link = (r: AnyRequest) =>
+    r.itemId ? `/title/${r.itemId}` : r.service === 'radarr' ? `/discover/${r.tmdbId}` : null;
   return (
     <main className="page">
       <div className="page-head">
         <h1>{t('Requests')}</h1>
       </div>
-      {data.problem && <p className="error">{data.problem}</p>}
-      {data.requests.length ? (
+      {movies.data.problem && <p className="error">{movies.data.problem}</p>}
+      {series.data.problem && <p className="error">{series.data.problem}</p>}
+      {requests.length ? (
         <ul className="requests">
-          {data.requests.map((r) => (
-            <li key={r.tmdbId}>
-              {r.poster && <img src={r.poster} alt="" loading="lazy" />}
-              <div>
-                <b>
-                  <Link to={r.itemId ? `/title/${r.itemId}` : `/discover/${r.tmdbId}`}>{r.title}</Link>
-                  {r.year ? ` (${r.year})` : ''}
-                  {r.language ? ` · ${languageName(r.language)}` : ''}
-                </b>
-                <span role="status">{describe(r)}</span>
-                {r.warning && <small>{r.warning}</small>}
-                {r.progress?.state === 'downloading' && <progress max={100} value={r.progress.percent ?? 0} />}
-                {r.by && <small>{t('Requested by {name}', { name: r.by })}</small>}
-                {r.progress?.state !== 'ready' && (
-                  <span className="request-actions">
-                    {r.progress?.state !== 'downloaded' && r.progress?.state !== 'downloading' && (
-                      <button className="button small" onClick={() => act(`/radarr/requests/${r.tmdbId}/retry`, 'POST')}>
-                        {t('Request again')}
-                      </button>
-                    )}
-                    <ConfirmButton
-                      label={t('Cancel request')}
-                      confirm={t('Cancel it?')}
-                      onConfirm={() => act(`/radarr/requests/${r.tmdbId}`, 'DELETE')}
-                    />
-                  </span>
-                )}
-                {notice && notice.id === r.tmdbId && <small role="alert">{notice.text}</small>}
-              </div>
-            </li>
-          ))}
+          {requests.map((r) => {
+            const key = `${r.service}-${idOf(r)}`;
+            const to = link(r);
+            return (
+              <li key={key}>
+                {r.poster && <img src={r.poster} alt="" loading="lazy" />}
+                <div>
+                  <b>
+                    {to ? <Link to={to}>{r.title}</Link> : r.title}
+                    {r.year ? ` (${r.year})` : ''}
+                    {r.service === 'sonarr' ? ` · ${t('TV show')}` : ''}
+                    {r.language ? ` · ${languageName(r.language)}` : ''}
+                  </b>
+                  <span role="status">{describe(r)}</span>
+                  {r.service === 'sonarr' && r.progress?.total ? (
+                    <small>{t('{have} of {total} episodes', { have: r.progress.have ?? 0, total: r.progress.total })}</small>
+                  ) : null}
+                  {r.warning && <small>{r.warning}</small>}
+                  {r.progress?.state === 'downloading' && <progress max={100} value={r.progress.percent ?? 0} />}
+                  {r.by && <small>{t('Requested by {name}', { name: r.by })}</small>}
+                  {r.progress?.state !== 'ready' && (
+                    <span className="request-actions">
+                      {r.progress?.state !== 'downloaded' && r.progress?.state !== 'downloading' && (
+                        <button className="button small" onClick={() => act(r, 'POST')}>
+                          {t('Request again')}
+                        </button>
+                      )}
+                      <ConfirmButton label={t('Cancel request')} confirm={t('Cancel it?')} onConfirm={() => act(r, 'DELETE')} />
+                    </span>
+                  )}
+                  {notice && notice.key === key && <small role="alert">{notice.text}</small>}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       ) : (
-        <p className="muted">{t('Search for a movie and choose it to request it.')}</p>
+        <p className="muted">{t('Search for a movie or a series and choose it to request it.')}</p>
       )}
     </main>
   );
@@ -360,46 +390,72 @@ function RadarrResults({ text }: { text: string }) {
   );
 }
 
-/** Movies that can be requested, each with a language to choose and a button. */
-function RequestGrid({ movies, languages }: { movies: RadarrMovie[]; languages: string[] }) {
+/** Series Sonarr can fetch. */
+function SonarrResults({ text }: { text: string }) {
+  const { data } = useApi<{ enabled: boolean; languages: string[]; series: SonarrSeries[] }>(
+    `/sonarr/search?q=${encodeURIComponent(text)}`,
+  );
+  if (!data?.enabled) return null;
+  const series = data.series.filter((s) => !s.inLibrary);
+  if (!series.length) return null;
+  return (
+    <section className="radarr-results">
+      <h2>{t('Get more series')}</h2>
+      <RequestGrid series={series} languages={data.languages} />
+    </section>
+  );
+}
+
+/** Movies or series that can be requested, each with a language to choose and a button. */
+function RequestGrid({ movies, series, languages }: { movies?: RadarrMovie[]; series?: SonarrSeries[]; languages: string[] }) {
   const [asked, setAsked] = useState<Record<number, 'busy' | 'done' | string>>({});
   const [chosen, setChosen] = useState<Record<number, string>>({});
-  const fetchMovie = (movie: RadarrMovie) => {
-    setAsked((now) => ({ ...now, [movie.tmdbId]: 'busy' }));
-    api('/radarr/add', {
-      body: {
-        tmdbId: movie.tmdbId, title: movie.title, year: movie.year, poster: movie.poster,
-        language: chosen[movie.tmdbId] ?? languages[0] ?? '',
-      },
-    }).then(
-      () => setAsked((now) => ({ ...now, [movie.tmdbId]: 'done' })),
-      (e: Error) => setAsked((now) => ({ ...now, [movie.tmdbId]: e.message })),
+  const items = series
+    ? series.map((s) => ({ ...s, id: s.tvdbId, page: null, path: '/sonarr/add', body: { tvdbId: s.tvdbId } }))
+    : (movies ?? []).map((m) => ({
+        ...m, id: m.tmdbId, page: `/discover/${m.tmdbId}`, path: '/radarr/add',
+        body: { tmdbId: m.tmdbId, title: m.title, year: m.year, poster: m.poster },
+      }));
+  const request = (item: (typeof items)[number]) => {
+    setAsked((now) => ({ ...now, [item.id]: 'busy' }));
+    api(item.path, { body: { ...item.body, language: chosen[item.id] ?? languages[0] ?? '' } }).then(
+      () => setAsked((now) => ({ ...now, [item.id]: 'done' })),
+      (e: Error) => setAsked((now) => ({ ...now, [item.id]: e.message })),
     );
   };
   return (
     <div className="grid">
-      {movies.map((movie) => {
-        const state = movie.requested ? 'done' : asked[movie.tmdbId];
+      {items.map((item) => {
+        const state = item.requested ? 'done' : asked[item.id];
         const locked = state === 'busy' || state === 'done';
+        const face = (
+          <>
+            <span className="frame">{item.poster && <img src={item.poster} alt="" loading="lazy" />}</span>
+            <span className="tile-title">
+              {item.title}
+              {item.year ? ` (${item.year})` : ''}
+            </span>
+          </>
+        );
         return (
-          <div key={movie.tmdbId} className="tile" title={movie.overview ?? movie.title}>
-            <Link to={`/discover/${movie.tmdbId}`} className="open">
-              <span className="frame">{movie.poster && <img src={movie.poster} alt="" loading="lazy" />}</span>
-              <span className="tile-title">
-                {movie.title}
-                {movie.year ? ` (${movie.year})` : ''}
-              </span>
-            </Link>
-            {movie.genres && movie.genres.length > 0 && (
-              <small className="genres">{movie.genres.slice(0, 3).join(' · ')}</small>
+          <div key={item.id} className="tile" title={item.overview ?? item.title}>
+            {item.page ? (
+              <Link to={item.page} className="open">
+                {face}
+              </Link>
+            ) : (
+              <div className="open">{face}</div>
+            )}
+            {item.genres && item.genres.length > 0 && (
+              <small className="genres">{item.genres.slice(0, 3).join(' · ')}</small>
             )}
             {/* At the bottom, so the buttons of a row line up whatever the length of the titles. */}
             <div className="controls">
               {languages.length > 0 && !locked && (
                 <select
                   aria-label={t('Language to download')}
-                  value={chosen[movie.tmdbId] ?? languages[0]}
-                  onChange={(e) => setChosen((now) => ({ ...now, [movie.tmdbId]: e.target.value }))}
+                  value={chosen[item.id] ?? languages[0]}
+                  onChange={(e) => setChosen((now) => ({ ...now, [item.id]: e.target.value }))}
                 >
                   {languages.map((code) => (
                     <option key={code} value={code}>
@@ -412,13 +468,13 @@ function RequestGrid({ movies, languages }: { movies: RadarrMovie[]; languages: 
                 <small role="status">
                   {state === 'busy'
                     ? t('Requesting…')
-                    : t(movie.downloaded ? 'Downloaded, adding soon' : 'Requested. It will appear in your library when downloaded.')}{' '}
+                    : t(item.downloaded ? 'Downloaded, adding soon' : 'Requested. It will appear in your library when downloaded.')}{' '}
                   {state !== 'busy' && <Link to="/requests">{t('See progress')}</Link>}
                 </small>
               ) : (
                 <>
-                  <button className="button" onClick={() => fetchMovie(movie)}>
-                    {t('Fetch this movie')}
+                  <button className="button" onClick={() => request(item)}>
+                    {series ? t('Fetch this series') : t('Fetch this movie')}
                   </button>
                   {state && <small role="alert">{state}</small>}
                 </>

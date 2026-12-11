@@ -699,6 +699,61 @@ function RadarrChoices({ data }: { data: ServerSettings }) {
   );
 }
 
+/** What Sonarr downloads, chosen from what Sonarr itself offers. */
+function SonarrChoices({ data }: { data: ServerSettings }) {
+  const { data: options, error } = useApi<{
+    version: string;
+    profiles: { id: number; name: string }[];
+    folders: { path: string }[];
+  }>('/sonarr/options');
+  if (error) return <p className="error">{error}</p>;
+  if (!options) return <Spinner />;
+  const profiles = options.profiles.map((profile) => (
+    <option key={profile.id} value={profile.id}>
+      {profile.name}
+    </option>
+  ));
+  return (
+    <>
+      <label>
+        {t('Quality and language profile for series')}
+        <select name="sonarrProfileId" defaultValue={String(data.sonarrProfileId)}>
+          <option value="0">{t('First profile in Sonarr')}</option>
+          {profiles}
+        </select>
+        <small>{t('The format (such as 1080p or 4K) and the language are set by the profile. Edit profiles in Sonarr.')}</small>
+      </label>
+      <fieldset className="radarr-languages">
+        <legend>{t('Languages people can choose for series')}</legend>
+        <small>
+          {t('Pick the Sonarr profile that fetches each language (set up with custom formats in Sonarr). Languages left empty are not offered.')}
+        </small>
+        {LANGUAGES.map((code) => (
+          <label key={code}>
+            {languageName(code)}
+            <select name={`sonarrLang-${code}`} defaultValue={String(data.sonarrLanguages[code] ?? 0)}>
+              <option value="0">{t('Not offered')}</option>
+              {profiles}
+            </select>
+          </label>
+        ))}
+      </fieldset>
+      <label>
+        {t('Save series in')}
+        <select name="sonarrRootFolder" defaultValue={data.sonarrRootFolder}>
+          <option value="">{t('First folder in Sonarr')}</option>
+          {options.folders.map((folder) => (
+            <option key={folder.path} value={folder.path}>
+              {folder.path}
+            </option>
+          ))}
+        </select>
+        <small>{t('Must be inside one of your TV show libraries here.')}</small>
+      </label>
+    </>
+  );
+}
+
 function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => void }) {
   const [problem, setProblem] = useState('');
   const encodings = ENCODINGS.some(([value]) => value === data.subtitleEncoding)
@@ -734,6 +789,21 @@ function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => 
                           LANGUAGES.filter((code) => Number(values[`radarrLang-${code}`])).map((code) => [
                             code,
                             Number(values[`radarrLang-${code}`]),
+                          ]),
+                        ),
+                      }
+                    : {}),
+                  sonarrUrl: values.sonarrUrl?.trim() ?? '',
+                  sonarrKey: values.sonarrKey?.trim() || undefined,
+                  // The choices are only on the page once Sonarr has been saved.
+                  ...(values.sonarrProfileId !== undefined
+                    ? {
+                        sonarrProfileId: Number(values.sonarrProfileId),
+                        sonarrRootFolder: values.sonarrRootFolder ?? '',
+                        sonarrLanguages: Object.fromEntries(
+                          LANGUAGES.filter((code) => Number(values[`sonarrLang-${code}`])).map((code) => [
+                            code,
+                            Number(values[`sonarrLang-${code}`]),
                           ]),
                         ),
                       }
@@ -794,6 +864,26 @@ function ServerForm({ data, onChange }: { data: ServerSettings; onChange: () => 
               hint={t('From Radarr under Settings, General. Leave empty to keep the saved key. Radarr must save movies into one of your movie libraries.')}
             />
             {data.radarrKeySet && data.radarrUrl && <RadarrChoices data={data} />}
+            <Field
+              label={t('Sonarr address')}
+              name="sonarrUrl"
+              type="url"
+              required={false}
+              defaultValue={data.sonarrUrl}
+              placeholder="http://localhost:8989"
+              hint={t('Lets people request series from the search bar. Leave empty to turn it off.')}
+            />
+            <Field
+              key={`sonarr-${data.sonarrKeySet}`}
+              label={t('Sonarr API key')}
+              name="sonarrKey"
+              type="password"
+              autoComplete="off"
+              required={false}
+              placeholder={t(data.sonarrKeySet ? 'A key is saved' : 'No key saved')}
+              hint={t('From Sonarr under Settings, General. Leave empty to keep the saved key. Sonarr must save series into one of your TV show libraries.')}
+            />
+            {data.sonarrKeySet && data.sonarrUrl && <SonarrChoices data={data} />}
           </>
         )}
         <Field

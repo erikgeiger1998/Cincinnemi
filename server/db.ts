@@ -214,6 +214,20 @@ export const MIGRATIONS = [
   );
   CREATE INDEX activity_at ON activity(at);
   `,
+  `
+  -- Series someone asked Sonarr for. The other numbers help find them in the library.
+  CREATE TABLE sonarr_requests (
+    tvdb_id INTEGER PRIMARY KEY,
+    tmdb_id INTEGER,
+    imdb_id TEXT,
+    title TEXT NOT NULL,
+    year INTEGER,
+    poster TEXT,
+    language TEXT,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    requested_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function openDatabase(dataDir: string): Db {

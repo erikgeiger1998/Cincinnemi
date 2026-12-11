@@ -9,12 +9,16 @@ let depth = 0;
 /** How far down a page was, and the link that was used on it (for a television's remote). */
 const places = new Map<string, { y: number; link: string | null }>();
 const newKey = () => Math.random().toString(36).slice(2);
-let entry: string = history.state?.key ?? newKey();
+// Tests load this file without a browser.
+const inBrowser = typeof history !== 'undefined';
+let entry: string = (inBrowser && history.state?.key) || newKey();
 let stopReturning = () => {};
 
 // The browser would restore the position before the page has its content, and end up at the bottom.
-history.scrollRestoration = 'manual';
-history.replaceState({ key: entry }, '');
+if (inBrowser) {
+  history.scrollRestoration = 'manual';
+  history.replaceState({ key: entry }, '');
+}
 
 /** Scrolls back once the page has grown tall enough again. Anything the viewer does stops it. */
 function returnTo({ y, link }: { y: number; link: string | null }): void {
@@ -47,13 +51,15 @@ function returnTo({ y, link }: { y: number; link: string | null }): void {
 }
 
 // Registered before the pages listen, so it runs before the next page is drawn.
-window.addEventListener('popstate', () => {
-  stopReturning();
-  entry = history.state?.key ?? newKey();
-  const place = places.get(entry);
-  window.scrollTo(0, 0);
-  if (place?.y) returnTo(place);
-});
+if (inBrowser) {
+  window.addEventListener('popstate', () => {
+    stopReturning();
+    entry = history.state?.key ?? newKey();
+    const place = places.get(entry);
+    window.scrollTo(0, 0);
+    if (place?.y) returnTo(place);
+  });
+}
 
 export function navigate(to: string, replace = false): void {
   stopReturning();

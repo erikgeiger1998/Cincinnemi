@@ -527,6 +527,12 @@ Everything asked for is also under **Requests**, where a request can be cancelle
 standard APK and LG builds leave this out; use a browser or a Radarr build. Request only
 films you have the right to obtain.
 
+**Series, with Sonarr.** If you also run [Sonarr](https://sonarr.tv) (version 4), searching lists
+series too. Add its address and API key under **Settings → Server** (or set
+`CINCINNEMI_SONARR_URL` and `CINCINNEMI_SONARR_KEY`), and make it save into one of your TV show
+libraries. **Fetch this series** adds every season; the **Requests** page counts the episodes as
+they arrive. Discover stays about films, and deleting from Storage covers films only.
+
 ### Disk space, deleting films and activity
 
 These are for administrators, under **Settings**.

@@ -8,6 +8,7 @@ import { navigate, useApi } from './hooks.ts';
 import { Icon } from './icons.tsx';
 import { t } from './i18n.ts';
 import { inStoreApp } from './store.ts';
+import { useRequesting } from './requesting.ts';
 import { focusPage } from './tv.ts';
 
 export function Rail({ path, user, onChange }: { path: string; user: User; onChange: () => void }) {
@@ -16,7 +17,7 @@ export function Rail({ path, user, onChange }: { path: string; user: User; onCha
     navigate(to);
     focusPage();
   };
-  const radarrOn = useApi<{ enabled: boolean }>('/radarr/requests').data?.enabled && !inStoreApp();
+  const requesting = useRequesting();
   const item = (to: string, icon: Parameters<typeof Icon>[0]['name'], label: string) => {
     const here = to === '/' ? path === '/' : path === to || path.startsWith(`${to}/`);
     return (
@@ -58,8 +59,8 @@ export function Rail({ path, user, onChange }: { path: string; user: User; onCha
       {item('/movies', 'film', t('Movies'))}
       {item('/shows', 'series', t('TV shows'))}
       {item('/my-list', 'heart', t('My list'))}
-      {radarrOn && item('/discover', 'search', t('Discover'))}
-      {radarrOn && item('/requests', 'film', t('Requests'))}
+      {requesting.movies && item('/discover', 'search', t('Discover'))}
+      {requesting.any && item('/requests', 'film', t('Requests'))}
       <button
         className="rail-item"
         onClick={() => api<Card>('/surprise').then((card) => open(`/title/${card.id}`), () => {})}

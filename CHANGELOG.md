@@ -3,6 +3,9 @@
 ## Unreleased
 
 Added
+- Sonarr: searching also lists series from Sonarr. Choosing one adds it with every season, the
+  Requests page shows how many episodes have arrived, and they join the library as they download.
+  Administrators set the address, key, language profiles and folder under Settings, Server
 - Settings → Storage: free and used space on the library disks, a list of every film, and
   deleting one or many from the disk after showing what goes. The server needs write access to the media for this
 - Settings → Activity: who is watching what right now, who is online, and 30 days of what

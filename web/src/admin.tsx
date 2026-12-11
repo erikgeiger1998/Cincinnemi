@@ -7,6 +7,7 @@ import { useApi } from './hooks.ts';
 import { language, t } from './i18n.ts';
 import { Modal } from './media.tsx';
 import { inStoreApp } from './store.ts';
+import { useRequesting } from './requesting.ts';
 
 const when = (at: number) =>
   new Date(at).toLocaleString(language(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -281,7 +282,7 @@ const ACTIONS: Record<string, () => string> = {
 export function ActivitySettings() {
   const { data, error, reload } = useApi<ActivityReport>('/activity');
   const [person, setPerson] = useState('');
-  const requests = useApi<{ enabled: boolean }>('/radarr/requests').data?.enabled && !inStoreApp();
+  const requests = useRequesting().any;
 
   useEffect(() => {
     const timer = setInterval(reload, 5000);

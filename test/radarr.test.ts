@@ -76,3 +76,70 @@ test('an administrator sees the disk and what people did, and can delete a movie
   assert.ok(done.includes('delete Gone'), done.join());
   assert.ok(done.includes('search gone'), done.join());
 });
+
+test('a series can be found in Sonarr, requested and followed', async () => {
+  const sent: { method: string; url: string; body: unknown }[] = [];
+  const series = {
+    tvdbId: 7, tmdbId: 70, title: 'A show', year: 2020,
+    images: [{ coverType: 'poster', remoteUrl: 'https://artworks.thetvdb.com/banners/posters/7-1.jpg' }],
+  };
+  let added = false;
+  const sonarr = (async (input: string | URL | Request, init: RequestInit = {}) => {
+    const url = String(input);
+    const method = init.method ?? 'GET';
+    sent.push({ method, url, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    if (url.includes('/series/lookup')) return Response.json([series]);
+    if (url.endsWith('/qualityprofile')) return Response.json([{ id: 4, name: 'HD' }]);
+    if (url.endsWith('/rootfolder')) return Response.json([{ path: '/tv' }]);
+    if (url.endsWith('/series') && method === 'POST') {
+      added = true;
+      return Response.json({});
+    }
+    if (url.endsWith('/series')) {
+      return Response.json(added ? [{ ...series, id: 1, statistics: { episodeFileCount: 0, episodeCount: 10 } }] : []);
+    }
+    return Response.json({ records: added ? [{ seriesId: 1, size: 100, sizeleft: 25 }] : [] });
+  }) as typeof fetch;
+
+  const settings = loadConfig({
+    CINCINNEMI_DATA_DIR: join(root, 'sonarr'),
+    CINCINNEMI_SONARR_URL: 'http://sonarr.test',
+    CINCINNEMI_SONARR_KEY: 'key',
+  });
+  const data = openDatabase(settings.dataDir);
+  const server = await createApp(data, settings, { fetch: sonarr });
+  await new Promise<void>((done) => server.server.listen(0, '127.0.0.1', done));
+  const address = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`;
+  try {
+    const json = { 'Content-Type': 'application/json' };
+    const made = await fetch(`${address}/api/setup`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ username: 'admin', password: 'correct horse battery', code: server.setupCode }),
+    });
+    const signed = made.headers.getSetCookie().map((h) => h.split(';')[0]).join('; ');
+    const get = async (path: string) => (await fetch(`${address}${path}`, { headers: { cookie: signed } })).json();
+
+    const found = (await get('/api/sonarr/search?q=show')) as { series: { tvdbId: number; poster: string }[] };
+    assert.equal(found.series[0]?.tvdbId, 7);
+    assert.equal(found.series[0]?.poster, '/api/sonarr/poster?p=%2Fbanners%2Fposters%2F7-1.jpg');
+
+    const asked = await fetch(`${address}/api/sonarr/add`, {
+      method: 'POST',
+      headers: { ...json, cookie: signed },
+      body: JSON.stringify({ tvdbId: 7 }),
+    });
+    assert.equal(asked.status, 200, await asked.clone().text());
+    const post = sent.find((s) => s.method === 'POST' && s.url.endsWith('/api/v3/series'))?.body as Record<string, unknown>;
+    assert.equal(post.rootFolderPath, '/tv');
+    assert.equal(post.qualityProfileId, 4);
+    assert.deepEqual(post.addOptions, { monitor: 'all', searchForMissingEpisodes: true });
+
+    const list = (await get('/api/sonarr/requests')) as { requests: { title: string; progress: object }[] };
+    assert.equal(list.requests[0]?.title, 'A show');
+    assert.deepEqual(list.requests[0]?.progress, { state: 'downloading', percent: 75, have: 0, total: 10 });
+  } finally {
+    await server.close();
+    data.close();
+  }
+});

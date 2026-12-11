@@ -26,6 +26,15 @@ export interface Config {
   /** Language code to the Radarr quality profile that fetches that language. */
   radarrLanguages: Record<string, number>;
   radarrAvailability: 'announced' | 'inCinemas' | 'released';
+  /** Sonarr's address and API key, for requesting series from the search bar. */
+  sonarrUrl: string;
+  sonarrKey: string;
+  /** 0 means the first quality profile Sonarr lists. */
+  sonarrProfileId: number;
+  /** Empty means Sonarr's first root folder. */
+  sonarrRootFolder: string;
+  /** Language code to the Sonarr quality profile that fetches that language. */
+  sonarrLanguages: Record<string, number>;
   subtitleEncoding: string;
   /** Replaces the application key built into server/opensubtitles.ts. For developers. */
   opensubtitlesKey: string;
@@ -107,6 +116,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     radarrAvailability: 'released',
     radarrMaxGb: 0,
     radarrLanguages: {},
+    sonarrUrl: env.CINCINNEMI_SONARR_URL || '',
+    sonarrKey: env.CINCINNEMI_SONARR_KEY || '',
+    sonarrProfileId: integer(env.CINCINNEMI_SONARR_PROFILE, 0, 0, 100_000),
+    sonarrRootFolder: env.CINCINNEMI_SONARR_ROOT || '',
+    sonarrLanguages: {},
     subtitleEncoding,
     opensubtitlesKey: env.CINCINNEMI_OPENSUBTITLES_KEY || '',
     maxTranscodes: integer(env.CINCINNEMI_MAX_TRANSCODES, 2, 1, 32),

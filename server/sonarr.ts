@@ -1,0 +1,221 @@
+import type { Config } from './config.ts';
+import { HttpError } from './http.ts';
+
+export interface SonarrSeries {
+  tvdbId: number;
+  tmdbId: number | null;
+  imdbId: string | null;
+  title: string;
+  year: number | null;
+  overview: string | null;
+  poster: string | null;
+  genres: string[];
+  /** Sonarr knows the series (it was added before). */
+  requested: boolean;
+  /** Sonarr has at least one episode of it. */
+  downloaded: boolean;
+}
+
+interface SonarrApiSeries {
+  id?: number;
+  tvdbId?: number;
+  tmdbId?: number;
+  imdbId?: string;
+  title?: string;
+  year?: number;
+  overview?: string;
+  images?: { coverType?: string; remoteUrl?: string }[];
+  genres?: string[];
+  path?: string;
+  statistics?: { episodeFileCount?: number; episodeCount?: number };
+}
+
+interface QueueRecord {
+  seriesId?: number;
+  size?: number;
+  sizeleft?: number;
+  timeleft?: string;
+  errorMessage?: string;
+  trackedDownloadStatus?: string;
+  trackedDownloadState?: string;
+  statusMessages?: { messages?: string[] }[];
+}
+
+export interface SeriesProgress {
+  state: 'searching' | 'downloading' | 'importing' | 'downloaded' | 'problem';
+  percent?: number;
+  timeLeft?: string;
+  message?: string;
+  /** Where Sonarr keeps the series. */
+  folder?: string;
+  /** Episodes on disk, out of those that have aired and are wanted. */
+  have: number;
+  total: number;
+}
+
+/** Sonarr's posters come from TheTVDB or TMDB; only paths on those two servers are fetched. */
+export const SERIES_POSTER_PATH = /^\/(?:banners\/(?:[\w-]+\/)*[\w-]+|t\/p\/\w+\/[\w-]+)\.(?:jpg|png)$/;
+
+export function seriesPoster(remote: string | undefined): string | null {
+  const match = /^https:\/\/(?:artworks\.thetvdb\.com|image\.tmdb\.org)(\/[^?#]+)$/.exec(remote ?? '');
+  return match && SERIES_POSTER_PATH.test(match[1]!) ? `/api/sonarr/poster?p=${encodeURIComponent(match[1]!)}` : null;
+}
+
+export const seriesPosterSource = (path: string) =>
+  `https://${path.startsWith('/banners/') ? 'artworks.thetvdb.com' : 'image.tmdb.org'}${path}`;
+
+export const sonarrConfigured = (config: Config) => Boolean(config.sonarrUrl && config.sonarrKey);
+
+const present = (s: SonarrApiSeries): SonarrSeries => ({
+  tvdbId: s.tvdbId!,
+  tmdbId: s.tmdbId || null,
+  imdbId: s.imdbId || null,
+  title: s.title!,
+  year: s.year || null,
+  overview: s.overview ?? null,
+  poster: seriesPoster(s.images?.find((i) => i.coverType === 'poster')?.remoteUrl),
+  genres: s.genres ?? [],
+  requested: Boolean(s.id),
+  downloaded: Boolean(s.statistics?.episodeFileCount),
+});
+
+/** A small client for Sonarr's v3 API (Sonarr 4). */
+export class Sonarr {
+  #config: Config;
+  #request: typeof fetch;
+
+  constructor(config: Config, request: typeof fetch = fetch) {
+    this.#config = config;
+    this.#request = request;
+  }
+
+  async #call<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+    if (!sonarrConfigured(this.#config)) throw new HttpError(400, 'Sonarr is not set up. Ask an administrator.');
+    const base = this.#config.sonarrUrl.replace(/\/+$/, '');
+    let response: Response;
+    try {
+      response = await this.#request(`${base}/api/v3${path}`, {
+        method: init.method ?? 'GET',
+        headers: {
+          'X-Api-Key': this.#config.sonarrKey,
+          ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new HttpError(502, 'Sonarr cannot be reached.');
+    }
+    if (response.status === 401) throw new HttpError(502, 'Sonarr rejected the API key.');
+    if (!response.ok) throw new HttpError(502, `Sonarr answered with an error (${response.status}).`);
+    return (await response.json().catch(() => null)) as T;
+  }
+
+  /** Checks the address and key; resolves to Sonarr's version. */
+  async test(): Promise<string> {
+    const status = await this.#call<{ version?: string }>('/system/status');
+    return status?.version ?? '';
+  }
+
+  async #find(term: string): Promise<SonarrApiSeries[]> {
+    const found = await this.#call<SonarrApiSeries[]>(`/series/lookup?term=${encodeURIComponent(term)}`);
+    return (Array.isArray(found) ? found : []).filter((s) => s.tvdbId && s.title);
+  }
+
+  async lookup(text: string): Promise<SonarrSeries[]> {
+    return (await this.#find(text)).slice(0, 24).map(present);
+  }
+
+  /** Adds the series to Sonarr, with every season, and tells it to look for the episodes right away. */
+  async add(tvdbId: number, language?: string): Promise<SonarrSeries> {
+    const series = (await this.#find(`tvdb:${tvdbId}`)).find((s) => s.tvdbId === tvdbId);
+    if (!series) throw new HttpError(404, 'Sonarr does not know that series.');
+    if (series.id) {
+      // Already in Sonarr: ask it to look for missing episodes again.
+      await this.#call('/command', { method: 'POST', body: { name: 'SeriesSearch', seriesId: series.id } });
+      return present(series);
+    }
+    const { profiles, folders } = await this.options();
+    const rootFolderPath = this.#config.sonarrRootFolder || folders[0]?.path;
+    const qualityProfileId =
+      (language ? this.#config.sonarrLanguages[language] : undefined) || this.#config.sonarrProfileId || profiles[0]?.id;
+    if (!rootFolderPath || qualityProfileId === undefined) {
+      throw new HttpError(502, 'Sonarr has no root folder or quality profile set up.');
+    }
+    await this.#call('/series', {
+      method: 'POST',
+      body: {
+        ...series, rootFolderPath, qualityProfileId, monitored: true, seasonFolder: true,
+        addOptions: { monitor: 'all', searchForMissingEpisodes: true },
+      },
+    });
+    return present(series);
+  }
+
+  /** Takes the series out of Sonarr, which also stops its downloads. Files already on disk are kept. */
+  async remove(tvdbId: number): Promise<void> {
+    const id = (await this.#find(`tvdb:${tvdbId}`)).find((s) => s.tvdbId === tvdbId)?.id;
+    if (!id) return;
+    await this.#call(`/series/${id}?deleteFiles=false`, { method: 'DELETE' });
+  }
+
+  /** What an administrator can choose between. */
+  async options(): Promise<{ profiles: { id: number; name: string }[]; folders: { path: string }[] }> {
+    const [profiles, folders] = await Promise.all([
+      this.#call<{ id: number; name: string }[]>('/qualityprofile'),
+      this.#call<{ path: string }[]>('/rootfolder'),
+    ]);
+    return {
+      profiles: (profiles ?? []).map(({ id, name }) => ({ id, name })),
+      folders: (folders ?? []).map(({ path }) => ({ path })),
+    };
+  }
+
+  /** Where each series stands in Sonarr, by TheTVDB number. */
+  async progress(): Promise<Map<number, SeriesProgress>> {
+    const [all, queue] = await Promise.all([
+      this.#call<SonarrApiSeries[]>('/series'),
+      this.#call<{ records?: QueueRecord[] }>('/queue?page=1&pageSize=500'),
+    ]);
+    const queued = new Map<number, QueueRecord[]>();
+    for (const record of queue?.records ?? []) {
+      if (record.seriesId) queued.set(record.seriesId, [...(queued.get(record.seriesId) ?? []), record]);
+    }
+    const result = new Map<number, SeriesProgress>();
+    for (const series of Array.isArray(all) ? all : []) {
+      if (!series.tvdbId) continue;
+      const have = series.statistics?.episodeFileCount ?? 0;
+      const total = series.statistics?.episodeCount ?? 0;
+      const common = { have, total, folder: series.path };
+      const jobs = (series.id ? queued.get(series.id) : undefined) ?? [];
+      if (!jobs.length) {
+        result.set(series.tvdbId, { ...common, state: total > 0 && have >= total ? 'downloaded' : 'searching' });
+        continue;
+      }
+      const failed = jobs.find((j) => j.trackedDownloadStatus === 'warning' || j.trackedDownloadStatus === 'error');
+      // A season pack is listed once for each of its episodes, so shares are averaged, not added up.
+      const shares = jobs.map((j) => (j.size ? 1 - (j.sizeleft ?? 0) / j.size : 0));
+      const finished = jobs.every(
+        (j) =>
+          ['importPending', 'importing', 'imported'].includes(j.trackedDownloadState ?? '') ||
+          (Boolean(j.size) && j.sizeleft === 0),
+      );
+      result.set(series.tvdbId, {
+        ...common,
+        state: failed ? 'problem' : finished ? 'importing' : 'downloading',
+        percent: finished ? 100 : Math.floor((shares.reduce((a, b) => a + b, 0) / jobs.length) * 100),
+        timeLeft: jobs.map((j) => j.timeleft ?? '').sort().at(-1) || undefined,
+        message: failed
+          ? (failed.statusMessages?.[0]?.messages?.[0] ?? failed.errorMessage ?? 'Sonarr reports a problem.')
+          : undefined,
+      });
+    }
+    return result;
+  }
+
+  /** How many episodes Sonarr has on disk. */
+  async downloaded(): Promise<number> {
+    const all = await this.#call<SonarrApiSeries[]>('/series');
+    return (Array.isArray(all) ? all : []).reduce((sum, s) => sum + (s.statistics?.episodeFileCount ?? 0), 0);
+  }
+}
