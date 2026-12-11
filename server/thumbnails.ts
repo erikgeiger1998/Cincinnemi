@@ -148,7 +148,7 @@ export class Thumbnails {
         const at = Math.min(i * interval + interval / 2, Math.max(0, duration - 2));
         await run(
           this.#config.ffmpeg,
-          ['-v', 'error', '-nostdin', '-noaccurate_seek', '-ss', at.toFixed(2), ...inputArgs(source.path),
+          ['-v', 'error', '-nostdin', '-threads', '1', '-noaccurate_seek', '-ss', at.toFixed(2), ...inputArgs(source.path),
             '-map', '0:V:0', '-an', '-sn', '-dn', '-frames:v', '1', '-vf', `scale=${WIDTH}:${height}`,
             '-q:v', '6', file(i)],
           { timeout: 60_000 },

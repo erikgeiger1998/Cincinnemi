@@ -25,6 +25,7 @@ Added
   library shows its page, with Download, then the progress, then Play
 
 Fixed
+- Making preview pictures of a 4K film no longer takes every processor core of a small server
 - On graphics cards that cannot scale 10-bit video (most 4K films), conversion no longer drops
   straight to the processor: it tries the card for decoding and encoding with the processor only
   scaling, then the card for encoding only, and remembers what worked for each film
