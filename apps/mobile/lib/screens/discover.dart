@@ -9,17 +9,20 @@ import '../theme.dart';
 import '../ui.dart';
 import '../widgets.dart';
 
-/// Movies to ask Radarr for, and how far each request has come.
+/// Movies to ask Radarr for, and how far each request (movie or series) has come.
 class DiscoverScreen extends StatefulWidget {
-  const DiscoverScreen({super.key, required this.api});
+  const DiscoverScreen({super.key, required this.api, this.browse = true});
   final Api api;
+
+  /// Browsing needs Radarr. With only Sonarr, the page is just the requests.
+  final bool browse;
 
   @override
   State<DiscoverScreen> createState() => _DiscoverScreenState();
 }
 
 class _DiscoverScreenState extends State<DiscoverScreen> {
-  bool _requests = false;
+  late bool _requests = !widget.browse;
 
   Widget _tab(String label, bool on, VoidCallback tap) => Expanded(
     child: Pressable(
@@ -51,6 +54,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
           style: marquee(38, weight: 900),
         ),
       ),
+      if (widget.browse)
       Padding(
         padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
         child: Row(
@@ -113,16 +117,17 @@ Widget _pill(String label, VoidCallback tap, {bool on = false}) => Pressable(
   ),
 );
 
-/// A movie that can be asked of Radarr.
+/// A movie that can be asked of Radarr, or a series that can be asked of Sonarr.
 class RequestMovie {
-  RequestMovie(Map<String, dynamic> json)
-    : id = json['tmdbId'] as int,
+  RequestMovie(Map<String, dynamic> json, {this.series = false})
+    : id = json[series ? 'tvdbId' : 'tmdbId'] as int,
       title = json['title'] as String,
       year = json['year'] as int?,
       poster = json['poster'] as String?,
       requested = json['requested'] == true,
       downloaded = json['downloaded'] == true,
       inLibrary = json['inLibrary'] == true;
+  final bool series;
   final int id;
   final String title;
   final int? year;
@@ -132,7 +137,7 @@ class RequestMovie {
   final bool inLibrary;
 }
 
-/// One movie to request: its poster, a language to download, and the button.
+/// One movie or series to request: its poster, a language to download, and the button.
 class RequestTile extends StatefulWidget {
   const RequestTile({super.key, required this.api, required this.movie, required this.languages});
   final Api api;
@@ -151,8 +156,8 @@ class _RequestTileState extends State<RequestTile> {
     final movie = widget.movie;
     setState(() => _state = 'busy');
     try {
-      await widget.api.post('/api/radarr/add', {
-        'tmdbId': movie.id,
+      await widget.api.post(movie.series ? '/api/sonarr/add' : '/api/radarr/add', {
+        movie.series ? 'tvdbId' : 'tmdbId': movie.id,
         'title': movie.title,
         'year': movie.year,
         'poster': movie.poster,
@@ -214,7 +219,7 @@ class _RequestTileState extends State<RequestTile> {
                     alignment: Alignment.centerLeft,
                     child: FrameButton(
                       glyph: Glyph.down,
-                      label: tr('Fetch this movie'),
+                      label: tr(movie.series ? 'Fetch this series' : 'Fetch this movie'),
                       size: 44,
                       onTap: _fetch,
                     ),
@@ -445,8 +450,11 @@ class _BrowseState extends State<_Browse> {
 }
 
 class _Request {
-  _Request(Map<String, dynamic> json)
-    : id = json['tmdbId'] as int,
+  _Request(Map<String, dynamic> json, {this.series = false})
+    : id = json[series ? 'tvdbId' : 'tmdbId'] as int,
+      requestedAt = (json['requestedAt'] as num?)?.toInt() ?? 0,
+      have = (((json['progress'] as Map?)?['have']) as num?)?.toInt() ?? 0,
+      total = (((json['progress'] as Map?)?['total']) as num?)?.toInt() ?? 0,
       title = json['title'] as String,
       year = json['year'] as int?,
       poster = json['poster'] as String?,
@@ -457,6 +465,10 @@ class _Request {
       percent = (((json['progress'] as Map?)?['percent']) as num?)?.toInt() ?? 0,
       timeLeft = (json['progress'] as Map?)?['timeLeft'] as String?,
       message = (json['progress'] as Map?)?['message'] as String?;
+  final bool series;
+  final int requestedAt;
+  final int have;
+  final int total;
   final int id;
   final String title;
   final int? year;
@@ -498,12 +510,31 @@ class _RequestListState extends State<_RequestList> {
   }
 
   Future<void> _refresh() async {
+    final all = <_Request>[];
+    String? problem;
     try {
-      final answer = await widget.api.get('/api/radarr/requests') as Map<String, dynamic>;
+      for (final series in [false, true]) {
+        final Map<String, dynamic> answer;
+        try {
+          answer =
+              await widget.api.get(series ? '/api/sonarr/requests' : '/api/radarr/requests')
+                  as Map<String, dynamic>;
+        } on ApiError {
+          // A server from before Sonarr support has only the movies.
+          if (series) continue;
+          rethrow;
+        }
+        all.addAll([
+          for (final r in answer['requests'] as List)
+            _Request(r as Map<String, dynamic>, series: series),
+        ]);
+        problem ??= answer['problem'] as String?;
+      }
       if (!mounted) return;
+      all.sort((a, b) => b.requestedAt.compareTo(a.requestedAt));
       setState(() {
-        _items = [for (final r in answer['requests'] as List) _Request(r as Map<String, dynamic>)];
-        _problem = answer['problem'] as String?;
+        _items = all;
+        _problem = problem;
       });
     } on ApiError catch (error) {
       if (mounted) setState(() => _note = error.message);
@@ -522,17 +553,22 @@ class _RequestListState extends State<_RequestList> {
 
   String _describe(_Request r) => switch (r.state) {
     'ready' => tr('In your library'),
-    'importing' => tr('Download finished. Radarr is moving it into place…'),
+    'importing' => tr(
+      r.series
+          ? 'Download finished. Sonarr is moving it into place…'
+          : 'Download finished. Radarr is moving it into place…',
+    ),
     'downloaded' => tr('Downloaded, adding to your library…'),
     'downloading' => '${tr('Downloading')} ${r.percent}%${r.timeLeft == null ? '' : ' · ${r.timeLeft}'}',
     'problem' => '${tr('Problem')}: ${r.message ?? ''}',
-    'removed' => tr('No longer in Radarr'),
+    'removed' => tr(r.series ? 'No longer in Sonarr' : 'No longer in Radarr'),
     'searching' => tr('Found. Looking for a download…'),
     _ => tr('Status unknown'),
   };
 
   Widget _row(_Request r) {
     final active = r.state != 'ready';
+    final path = '/api/${r.series ? 'sonarr' : 'radarr'}/requests/${r.id}';
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
       child: Row(
@@ -551,6 +587,11 @@ class _RequestListState extends State<_RequestList> {
                   style: body(16, color: cream),
                 ),
                 Text(_describe(r), style: body(13, color: r.state == 'problem' ? alarm : sand)),
+                if (r.series && r.total > 0)
+                  Text(
+                    tr('{have} of {total} episodes', {'have': '${r.have}', 'total': '${r.total}'}),
+                    style: body(12, color: dim),
+                  ),
                 if (r.warning != null) Text(r.warning!, style: body(12, color: dim)),
                 if (r.state == 'downloading')
                   ClipRRect(
@@ -572,8 +613,8 @@ class _RequestListState extends State<_RequestList> {
                         _pill(
                           tr('Request again'),
                           () => _act(
-                            () => widget.api.post('/api/radarr/requests/${r.id}/retry'),
-                            tr('Radarr was asked to look again.'),
+                            () => widget.api.post('$path/retry'),
+                            tr(r.series ? 'Sonarr was asked to look again.' : 'Radarr was asked to look again.'),
                           ),
                         ),
                       _pill(
@@ -582,7 +623,7 @@ class _RequestListState extends State<_RequestList> {
                           (
                             tr('Cancel request'),
                             false,
-                            () => _act(() => widget.api.delete('/api/radarr/requests/${r.id}'), ''),
+                            () => _act(() => widget.api.delete(path), ''),
                           ),
                           (tr('Keep it'), true, () {}),
                         ]),
@@ -601,7 +642,7 @@ class _RequestListState extends State<_RequestList> {
   Widget build(BuildContext context) {
     final items = _items;
     if (items == null) return _note != null ? Notice(_note!) : const BulbLoader();
-    if (items.isEmpty) return Notice(tr('Search for a movie and choose it to request it.'));
+    if (items.isEmpty) return Notice(tr('Search for a movie or a series and choose it to request it.'));
     return ListView(
       padding: const EdgeInsets.only(top: 8, bottom: 120),
       children: [

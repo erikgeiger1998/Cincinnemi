@@ -34,14 +34,19 @@ typedef _Open = Future<void> Function(Item item, {bool play});
 class _HomeScreenState extends State<HomeScreen> {
   int _tab = 0;
 
-  /// Whether the server has Radarr, which adds the Discover page.
+  /// Whether the server has Radarr, which adds the Discover page, or Sonarr,
+  /// which adds it with the requests only.
   bool _radarr = false;
+  bool _sonarr = false;
 
   @override
   void initState() {
     super.initState();
     api.get('/api/radarr/requests').then((answer) {
       if (mounted && answer is Map && answer['enabled'] == true) setState(() => _radarr = true);
+    }, onError: (_) {});
+    api.get('/api/sonarr/requests').then((answer) {
+      if (mounted && answer is Map && answer['enabled'] == true) setState(() => _sonarr = true);
     }, onError: (_) {});
   }
 
@@ -107,7 +112,7 @@ class _HomeScreenState extends State<HomeScreen> {
               : PosterGrid(api: api, items: items, onOpen: _open),
         ),
       ),
-      4 => DiscoverScreen(api: api),
+      4 => DiscoverScreen(key: ValueKey(_radarr), api: api, browse: _radarr),
       _ => _ProfilePage(session: session),
     };
     final wide = MediaQuery.sizeOf(context).width >= 700;
@@ -117,9 +122,10 @@ class _HomeScreenState extends State<HomeScreen> {
       1: DockEntry(label: tr('Search'), glyph: Glyph.search),
       2: DockEntry(label: tr('My list'), glyph: Glyph.list),
       3: DockEntry(label: user.name, picture: Avatar(user.avatar, size: 25)),
-      4: DockEntry(label: tr('Discover'), glyph: Glyph.down),
+      4: DockEntry(label: tr(_radarr ? 'Discover' : 'Requests'), glyph: Glyph.down),
     };
-    final order = [0, 1, if (_radarr) 4, 2, 3];
+    final requesting = _radarr || _sonarr;
+    final order = [0, 1, if (requesting) 4, 2, 3];
     final dock = Dock(
       vertical: wide,
       selected: order.indexOf(_tab),
@@ -150,10 +156,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 top: 0,
                 bottom: 0,
                 child: Rail(
+                  // The menu gains an entry once the server answers; start it afresh then.
+                  key: ValueKey(requesting),
                   selected: _tab,
                   onSelect: (i) => setState(() => _tab = i),
                   entries: [
-                    for (final i in [3, 1, 0, if (_radarr) 4, 2]) (i, everyEntry[i]!),
+                    for (final i in [3, 1, 0, if (requesting) 4, 2]) (i, everyEntry[i]!),
                   ],
                 ),
               )
@@ -508,6 +516,8 @@ class _SearchState extends State<_Search> {
   List<Item>? _found;
   List<RequestMovie> _more = [];
   List<String> _languages = [];
+  List<RequestMovie> _series = [];
+  List<String> _seriesLanguages = [];
   String _query = '';
   String? _error;
 
@@ -541,8 +551,28 @@ class _SearchState extends State<_Search> {
             // Radarr is optional.
           }
         }
+        // Series likewise, if it has Sonarr.
+        var series = <RequestMovie>[];
+        var seriesLanguages = <String>[];
+        if (asked.isNotEmpty) {
+          try {
+            final sonarr =
+                await widget.api.get('/api/sonarr/search?q=${Uri.encodeQueryComponent(asked)}')
+                    as Map<String, dynamic>;
+            seriesLanguages = [for (final l in sonarr['languages'] as List) l as String];
+            series = [
+              for (final s in sonarr['series'] as List)
+                if ((s as Map)['inLibrary'] != true)
+                  RequestMovie(Map<String, dynamic>.from(s), series: true),
+            ];
+          } on ApiError {
+            // Sonarr is optional.
+          }
+        }
         if (!mounted || asked != _query) return;
         setState(() {
+          _series = series;
+          _seriesLanguages = seriesLanguages;
           _found = found;
           _more = more;
           _languages = languages;
@@ -585,7 +615,7 @@ class _SearchState extends State<_Search> {
             ? Notice(_error!)
             : _found == null
             ? const SizedBox()
-            : _found!.isEmpty && _more.isEmpty
+            : _found!.isEmpty && _more.isEmpty && _series.isEmpty
             ? Notice(tr('No matches.'))
             : CustomScrollView(
                 slivers: [
@@ -620,6 +650,23 @@ class _SearchState extends State<_Search> {
                         api: widget.api,
                         movie: _more[i],
                         languages: _languages,
+                      ),
+                    ),
+                  ],
+                  if (_series.isNotEmpty) ...[
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(22, 22, 22, 6),
+                        child: Text(tr('Get more series').toUpperCase(), style: marquee(26, weight: 900)),
+                      ),
+                    ),
+                    SliverList.builder(
+                      itemCount: _series.length,
+                      itemBuilder: (_, i) => RequestTile(
+                        key: ValueKey('series-${_series[i].id}'),
+                        api: widget.api,
+                        movie: _series[i],
+                        languages: _seriesLanguages,
                       ),
                     ),
                   ],

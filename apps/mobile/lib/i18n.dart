@@ -2,6 +2,13 @@
 library;
 
 const _translations = <String, (String, String)>{
+  'Get more series': ('További sorozatok beszerzése', 'Obține mai multe seriale'),
+  'Fetch this series': ('Sorozat letöltése', 'Descarcă acest serial'),
+  'Search for a movie or a series and choose it to request it.': ('Keress egy filmet vagy sorozatot, és válaszd ki a kéréséhez.', 'Caută un film sau un serial și alege-l pentru a-l solicita.'),
+  '{have} of {total} episodes': ('{have}/{total} epizód', '{have} din {total} episoade'),
+  'Sonarr was asked to look again.': ('A Sonarr újra keresni fog.', 'Sonarr a fost rugat să caute din nou.'),
+  'Download finished. Sonarr is moving it into place…': ('Letöltés kész. A Sonarr a helyére teszi…', 'Descărcare terminată. Sonarr o mută la locul ei…'),
+  'No longer in Sonarr': ('Már nincs a Sonarrban', 'Nu mai este în Sonarr'),
   'Get more movies': ('További filmek beszerzése', 'Obține mai multe filme'),
   'Download finished. Radarr is moving it into place…': (
     'Letöltés kész. A Radarr a helyére teszi…',
