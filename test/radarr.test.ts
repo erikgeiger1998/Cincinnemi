@@ -143,3 +143,75 @@ test('a series can be found in Sonarr, requested and followed', async () => {
     data.close();
   }
 });
+
+test('Discover mixes movies and TV shows, and asks Sonarr for a show by its TheTVDB number', async () => {
+  const asked: string[] = [];
+  const fake = (async (input: string | URL | Request, init: RequestInit = {}) => {
+    const url = new URL(String(input));
+    asked.push(`${init.method ?? 'GET'} ${url.hostname}${url.pathname}?${url.searchParams.get('with_genres') ?? ''}`);
+    if (url.hostname === 'sonarr.test') {
+      if (url.pathname.endsWith('/series/lookup')) return Response.json([{ tvdbId: 99, title: 'Show', year: 2021 }]);
+      if (url.pathname.endsWith('/qualityprofile')) return Response.json([{ id: 1, name: 'HD' }]);
+      if (url.pathname.endsWith('/rootfolder')) return Response.json([{ path: '/tv' }]);
+      return Response.json({});
+    }
+    const path = url.pathname.replace('/3', '');
+    if (path === '/genre/movie/list') return Response.json({ genres: [{ id: 28, name: 'Action' }, { id: 27, name: 'Horror' }] });
+    if (path === '/genre/tv/list') return Response.json({ genres: [{ id: 10759, name: 'Action & Adventure' }, { id: 18, name: 'Drama' }] });
+    if (path === '/discover/movie') return Response.json({ results: [{ id: 1, title: 'A film', release_date: '2020-05-05', genre_ids: [28] }] });
+    if (path === '/discover/tv') return Response.json({ results: [{ id: 2, name: 'A show', first_air_date: '2019-01-01', genre_ids: [10759] }] });
+    if (path === '/tv/2/external_ids') return Response.json({ tvdb_id: 99 });
+    return Response.json({ results: [] });
+  }) as typeof fetch;
+  const settings = loadConfig({
+    CINCINNEMI_DATA_DIR: join(root, 'discover'),
+    CINCINNEMI_RADARR_URL: 'http://radarr.test', CINCINNEMI_RADARR_KEY: 'key',
+    CINCINNEMI_SONARR_URL: 'http://sonarr.test', CINCINNEMI_SONARR_KEY: 'key',
+    CINCINNEMI_TMDB_KEY: 'tmdbkey',
+  });
+  const data = openDatabase(settings.dataDir);
+  const server = await createApp(data, settings, { fetch: fake });
+  await new Promise<void>((done) => server.server.listen(0, '127.0.0.1', done));
+  const address = `http://127.0.0.1:${(server.server.address() as AddressInfo).port}`;
+  try {
+    const made = await fetch(`${address}/api/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'correct horse battery', code: server.setupCode }),
+    });
+    const signed = made.headers.getSetCookie().map((h) => h.split(';')[0]).join('; ');
+    const get = async (path: string) => (await fetch(`${address}${path}`, { headers: { cookie: signed } })).json() as Promise<{
+      types: string[]; type: string; genres: { id: number }[]; movies: { title: string; series: boolean; genres: string[] }[];
+    }>;
+
+    const both = await get('/api/discover?type=all&browse=popular&genre=28');
+    assert.deepEqual(both.types, ['movie', 'tv', 'all']);
+    assert.deepEqual(both.movies.map((m) => [m.title, m.series]), [['A film', false], ['A show', true]]);
+    // Action is "Action & Adventure" among TV shows.
+    assert.ok(asked.includes('GET api.themoviedb.org/3/discover/tv?10759'), asked.join());
+    assert.deepEqual(both.movies[1]?.genres, ['Action & Adventure']);
+    assert.deepEqual(both.genres.map((g) => g.id).sort(), [18, 27, 28]);
+
+    // A genre that TV does not have leaves only films.
+    const horror = await get('/api/discover?type=all&browse=popular&genre=27');
+    assert.deepEqual(horror.movies.map((m) => m.title), ['A film']);
+
+    const tv = await get('/api/discover?type=tv&browse=popular');
+    assert.equal(tv.type, 'tv');
+    assert.deepEqual(tv.movies.map((m) => m.title), ['A show']);
+
+    const added = await fetch(`${address}/api/sonarr/add`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: signed },
+      body: JSON.stringify({ tmdbId: 2 }),
+    });
+    assert.equal(added.status, 200, await added.clone().text());
+    assert.equal(
+      (data.prepare('SELECT tvdb_id, tmdb_id FROM sonarr_requests').get() as { tvdb_id: number; tmdb_id: number }).tmdb_id,
+      2,
+    );
+  } finally {
+    await server.close();
+    data.close();
+  }
+});

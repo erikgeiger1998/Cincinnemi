@@ -3,6 +3,8 @@
 ## Unreleased
 
 Added
+- Discover also browses TV shows, for Sonarr, with the same filters as movies (genre, year,
+  original language). A selector chooses movies, TV shows or both mixed together
 - Sonarr: searching also lists series from Sonarr. Choosing one adds it with every season, the
   Requests page shows how many episodes have arrived, and they join the library as they download.
   Administrators set the address, key, language profiles and folder under Settings, Server

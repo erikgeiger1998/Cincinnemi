@@ -5,5 +5,5 @@ import { inStoreApp } from './store.ts';
 export function useRequesting() {
   const movies = useApi<{ enabled: boolean }>('/radarr/requests').data?.enabled && !inStoreApp();
   const series = useApi<{ enabled: boolean }>('/sonarr/requests').data?.enabled && !inStoreApp();
-  return { movies: Boolean(movies), any: Boolean(movies || series) };
+  return { movies: Boolean(movies), series: Boolean(series), any: Boolean(movies || series) };
 }

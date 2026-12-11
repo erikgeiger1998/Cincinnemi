@@ -1,5 +1,5 @@
 import { useCallback, Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type Card, type Collection, type Detail, type Home, type RadarrMovie, type RadarrRequest, type SonarrRequest, type SonarrSeries, type User } from './api.ts';
+import { api, type Card, type Collection, type Detail, type Home, type Discovered, type RadarrMovie, type RadarrRequest, type SonarrRequest, type SonarrSeries, type User } from './api.ts';
 import { Art, Facts, Hero, Icon, Link, ListButton, Notice, Row, Spinner, Tile } from './components.tsx';
 import { episodeCode, LANGUAGES, languageName, length, progressOf, timeLeft } from './format.ts';
 import { navigate, useApi } from './hooks.ts';
@@ -406,27 +406,45 @@ function SonarrResults({ text }: { text: string }) {
   );
 }
 
+/** A movie or a series that can be requested. */
+type Requestable = (RadarrMovie | SonarrSeries | Discovered) & { series?: boolean };
+
 /** Movies or series that can be requested, each with a language to choose and a button. */
-function RequestGrid({ movies, series, languages }: { movies?: RadarrMovie[]; series?: SonarrSeries[]; languages: string[] }) {
-  const [asked, setAsked] = useState<Record<number, 'busy' | 'done' | string>>({});
-  const [chosen, setChosen] = useState<Record<number, string>>({});
-  const items = series
-    ? series.map((s) => ({ ...s, id: s.tvdbId, page: null, path: '/sonarr/add', body: { tvdbId: s.tvdbId } }))
-    : (movies ?? []).map((m) => ({
-        ...m, id: m.tmdbId, page: `/discover/${m.tmdbId}`, path: '/radarr/add',
-        body: { tmdbId: m.tmdbId, title: m.title, year: m.year, poster: m.poster },
-      }));
+function RequestGrid({
+  movies, series, languages, seriesLanguages = languages,
+}: {
+  movies?: Requestable[];
+  series?: Requestable[];
+  languages: string[];
+  seriesLanguages?: string[];
+}) {
+  const [asked, setAsked] = useState<Record<string, 'busy' | 'done' | string>>({});
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const items = [...(movies ?? []), ...(series ?? []).map((s) => ({ ...s, series: true }))].map((m) => {
+    const isSeries = Boolean(m.series) || 'tvdbId' in m;
+    // Found by searching, a series is known by TheTVDB; found by browsing, by TMDB.
+    const id = 'tvdbId' in m ? m.tvdbId : m.tmdbId;
+    return {
+      ...m, series: isSeries, id, key: `${isSeries ? 's' : 'm'}${id}`,
+      page: isSeries ? null : `/discover/${id}`,
+      path: isSeries ? '/sonarr/add' : '/radarr/add',
+      body: isSeries
+        ? ('tvdbId' in m ? { tvdbId: id } : { tmdbId: id })
+        : { tmdbId: id, title: m.title, year: m.year, poster: m.poster },
+      languages: isSeries ? seriesLanguages : languages,
+    };
+  });
   const request = (item: (typeof items)[number]) => {
-    setAsked((now) => ({ ...now, [item.id]: 'busy' }));
-    api(item.path, { body: { ...item.body, language: chosen[item.id] ?? languages[0] ?? '' } }).then(
-      () => setAsked((now) => ({ ...now, [item.id]: 'done' })),
-      (e: Error) => setAsked((now) => ({ ...now, [item.id]: e.message })),
+    setAsked((now) => ({ ...now, [item.key]: 'busy' }));
+    api(item.path, { body: { ...item.body, language: chosen[item.key] ?? item.languages[0] ?? '' } }).then(
+      () => setAsked((now) => ({ ...now, [item.key]: 'done' })),
+      (e: Error) => setAsked((now) => ({ ...now, [item.key]: e.message })),
     );
   };
   return (
     <div className="grid">
       {items.map((item) => {
-        const state = item.requested ? 'done' : asked[item.id];
+        const state = item.requested ? 'done' : asked[item.key];
         const locked = state === 'busy' || state === 'done';
         const face = (
           <>
@@ -438,7 +456,7 @@ function RequestGrid({ movies, series, languages }: { movies?: RadarrMovie[]; se
           </>
         );
         return (
-          <div key={item.id} className="tile" title={item.overview ?? item.title}>
+          <div key={item.key} className="tile" title={item.overview ?? item.title}>
             {item.page ? (
               <Link to={item.page} className="open">
                 {face}
@@ -451,13 +469,13 @@ function RequestGrid({ movies, series, languages }: { movies?: RadarrMovie[]; se
             )}
             {/* At the bottom, so the buttons of a row line up whatever the length of the titles. */}
             <div className="controls">
-              {languages.length > 0 && !locked && (
+              {item.languages.length > 0 && !locked && (
                 <select
                   aria-label={t('Language to download')}
-                  value={chosen[item.id] ?? languages[0]}
-                  onChange={(e) => setChosen((now) => ({ ...now, [item.id]: e.target.value }))}
+                  value={chosen[item.key] ?? item.languages[0]}
+                  onChange={(e) => setChosen((now) => ({ ...now, [item.key]: e.target.value }))}
                 >
-                  {languages.map((code) => (
+                  {item.languages.map((code) => (
                     <option key={code} value={code}>
                       {languageName(code)}
                     </option>
@@ -474,7 +492,7 @@ function RequestGrid({ movies, series, languages }: { movies?: RadarrMovie[]; se
               ) : (
                 <>
                   <button className="button" onClick={() => request(item)}>
-                    {series ? t('Fetch this series') : t('Fetch this movie')}
+                    {item.series ? t('Fetch this series') : t('Fetch this movie')}
                   </button>
                   {state && <small role="alert">{state}</small>}
                 </>
@@ -495,21 +513,25 @@ const BROWSES: [string, string][] = [
   ['rating', 'Highest rated'],
 ];
 
-/** Finds movies to request: recommended, new, or filtered by genre, year and original language. */
+/** Finds movies and series to request: recommended, new, or filtered by genre, year and original language. */
 export function DiscoverPage() {
+  const [type, setType] = useState('');
   const [browse, setBrowse] = useState('recommended');
   const [genre, setGenre] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [original, setOriginal] = useState('');
   const [page, setPage] = useState(1);
-  const [pages, setPages] = useState<RadarrMovie[]>([]);
-  const query = new URLSearchParams({ browse, genre, from, to, original, page: String(page) });
+  const [pages, setPages] = useState<Discovered[]>([]);
+  const query = new URLSearchParams({ type, browse, genre, from, to, original, page: String(page) });
   for (const [key, value] of [...query]) if (!value) query.delete(key);
   const { data, error, reload } = useApi<{
     genres: { id: number; name: string }[];
     languages: string[];
-    movies: RadarrMovie[];
+    seriesLanguages: string[];
+    types: string[];
+    type: string;
+    movies: Discovered[];
     more: boolean;
   }>(`/discover?${query}`);
   const end = useRef<HTMLDivElement>(null);
@@ -519,7 +541,8 @@ export function DiscoverPage() {
     setPage(1);
     setPages([]);
   };
-  const shown = [...pages, ...(data?.movies ?? [])].filter((m, i, all) => all.findIndex((o) => o.tmdbId === m.tmdbId) === i);
+  const same = (a: Discovered, b: Discovered) => a.tmdbId === b.tmdbId && Boolean(a.series) === Boolean(b.series);
+  const shown = [...pages, ...(data?.movies ?? [])].filter((m, i, all) => all.findIndex((o) => same(o, m)) === i);
   // Scrolling to the end of the list loads the next page.
   useEffect(() => {
     const mark = end.current;
@@ -540,6 +563,15 @@ export function DiscoverPage() {
     <main className="page">
       <div className="page-head">
         <h1>{t('Discover')}</h1>
+        {data && data.types.length > 1 && (
+          <select value={data.type} onChange={change(setType)} aria-label={t('Type')}>
+            {data.types.map((value) => (
+              <option key={value} value={value}>
+                {value === 'movie' ? t('Movies') : value === 'tv' ? t('TV shows') : t('Movies and TV shows')}
+              </option>
+            ))}
+          </select>
+        )}
         <select value={browse} onChange={change(setBrowse)} aria-label={t('Show')}>
           {BROWSES.map(([value, label]) => (
             <option key={value} value={value}>
@@ -575,7 +607,7 @@ export function DiscoverPage() {
       ) : shown.length ? (
         <>
           <section className="radarr-results">
-            <RequestGrid movies={shown} languages={data?.languages ?? []} />
+            <RequestGrid movies={shown} languages={data?.languages ?? []} seriesLanguages={data?.seriesLanguages ?? []} />
           </section>
           {data?.more && <div ref={end} className="more" aria-hidden />}
         </>

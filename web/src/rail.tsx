@@ -59,7 +59,7 @@ export function Rail({ path, user, onChange }: { path: string; user: User; onCha
       {item('/movies', 'film', t('Movies'))}
       {item('/shows', 'series', t('TV shows'))}
       {item('/my-list', 'heart', t('My list'))}
-      {requesting.movies && item('/discover', 'search', t('Discover'))}
+      {requesting.any && item('/discover', 'search', t('Discover'))}
       {requesting.any && item('/requests', 'film', t('Requests'))}
       <button
         className="rail-item"

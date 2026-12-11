@@ -90,6 +90,11 @@ export interface RadarrMovie {
   inLibrary: boolean;
 }
 
+/** One title from Discover: a movie, or a TV show when `series` is set. */
+export interface Discovered extends RadarrMovie {
+  series?: boolean;
+}
+
 export interface SonarrSeries {
   tvdbId: number;
   title: string;

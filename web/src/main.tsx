@@ -57,7 +57,7 @@ function Nav({ url, children }: { url: URL; children: ReactNode }) {
         {link('/movies', t('Movies'))}
         {link('/shows', t('TV shows'))}
         {link('/my-list', t('My list'))}
-        {requesting.movies && link('/discover', t('Discover'))}
+        {requesting.any && link('/discover', t('Discover'))}
         {requesting.any && link('/requests', t('Requests'))}
       </div>
       <button

@@ -23,7 +23,7 @@ import { Previews, type PreviewSource } from './previews.ts';
 import {
   HLS_FILE, isQuality, planPlayback, QUALITIES, readCapabilities, Transcoder, type Playable, type Quality, type Window,
 } from './playback.ts';
-import { BROWSES, Discover, type Browse } from './discover.ts';
+import { BROWSES, Discover, TYPES, type Browse, type Type } from './discover.ts';
 import { POSTER_PATH, proxiedPoster, Radarr, radarrConfigured, type Progress } from './radarr.ts';
 import { SERIES_POSTER_PATH, seriesPosterSource, Sonarr, sonarrConfigured, type SeriesProgress } from './sonarr.ts';
 import { createRouter } from './router.ts';
@@ -306,10 +306,15 @@ export async function createApp(
 
   const discover = new Discover(db, config, options.fetch);
   const discovering = new RateLimiter(120, 10 * 60_000);
-  let genreList: { id: number; name: string }[] | undefined;
 
   signedIn('GET', /^\/api\/discover$/, async ({ res, url }, user) => {
-    if (!radarrConfigured(config)) throw new HttpError(400, 'Radarr is not set up. Ask an administrator.');
+    // Movies need Radarr and TV shows need Sonarr; whichever is set up can be browsed.
+    const types = [
+      ...(radarrConfigured(config) ? ['movie'] : []),
+      ...(sonarrConfigured(config) ? ['tv'] : []),
+      ...(radarrConfigured(config) && sonarrConfigured(config) ? ['all'] : []),
+    ] as Type[];
+    if (!types.length) throw new HttpError(400, 'Radarr is not set up. Ask an administrator.');
     if (!discovering.allow(`discover|${user.id}`)) throw new HttpError(429, 'Too many searches. Try again in a few minutes.');
     const number = (name: string, min: number, max: number) => {
       const value = Number(url.searchParams.get(name));
@@ -317,16 +322,23 @@ export async function createApp(
     };
     const browse = url.searchParams.get('browse') as Browse;
     const original = url.searchParams.get('original') ?? '';
-    genreList ??= await discover.genres();
+    const asked = url.searchParams.get('type') as Type;
+    // Without a say, an older app gets movies; a server with only Sonarr gets series.
+    const type = TYPES.includes(asked) && types.includes(asked) ? asked : types[0]!;
     const { movies, more } = await discover.find(user.id, {
+      type,
       browse: BROWSES.includes(browse) ? browse : 'recommended',
       genre: number('genre', 1, 100_000),
       yearFrom: number('from', 1888, 2100),
       yearTo: number('to', 1888, 2100),
       original: LANGUAGE_CODES.includes(original) ? original : undefined,
       page: number('page', 1, 20) ?? 1,
-    }, genreList);
-    sendJson(res, 200, { genres: genreList, languages: Object.keys(config.radarrLanguages), movies, more });
+    });
+    sendJson(res, 200, {
+      types, type, genres: await discover.genres(type), movies, more,
+      languages: Object.keys(config.radarrLanguages),
+      seriesLanguages: Object.keys(config.sonarrLanguages),
+    });
   });
 
   /** A movie's page before it is in the library. */
@@ -656,7 +668,11 @@ export async function createApp(
 
   signedIn('POST', /^\/api\/sonarr\/add$/, async ({ req, res }, user) => {
     const body = await readJson(req);
-    const { tvdbId } = body;
+    // A series found by browsing is known by its TMDB number only.
+    const tvdbId =
+      Number.isInteger(body.tmdbId) && body.tvdbId === undefined && (body.tmdbId as number) > 0
+        ? await discover.tvdbId(body.tmdbId as number)
+        : body.tvdbId;
     const wanted = typeof body.language === 'string' && body.language in config.sonarrLanguages ? body.language : undefined;
     if (body.language !== undefined && body.language !== '' && !wanted) throw new HttpError(400, 'That language is not offered.');
     if (!Number.isInteger(tvdbId) || (tvdbId as number) <= 0) throw new HttpError(400, 'Choose a series.');
@@ -667,7 +683,7 @@ export async function createApp(
       `INSERT OR IGNORE INTO sonarr_requests (tvdb_id, tmdb_id, imdb_id, title, year, poster, language, user_id, requested_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
-      series.tvdbId, series.tmdbId, series.imdbId, series.title, series.year, series.poster,
+      series.tvdbId, series.tmdbId ?? (Number.isInteger(body.tmdbId) ? (body.tmdbId as number) : null), series.imdbId, series.title, series.year, series.poster,
       wanted ?? null, user.id, Date.now(),
     );
     activity.log(user.id, 'request', series.title);

@@ -474,4 +474,7 @@ export const TRANSLATIONS: Record<string, [hu: string, ro: string]> = {
   "That does not look like a Sonarr key.": ["Ez nem tűnik Sonarr-kulcsnak.", "Aceasta nu pare o cheie Sonarr."],
   "Choose one of the quality profiles from Sonarr.": ["Válassz egy minőségi profilt a Sonarrból.", "Alege un profil de calitate din Sonarr."],
   "Choose a series.": ["Válassz egy sorozatot.", "Alege un serial."],
+  "Type": ["Típus", "Tip"],
+  "Movies and TV shows": ["Filmek és sorozatok", "Filme și seriale"],
+  "That series has no TheTVDB number, which Sonarr needs.": ["Ennek a sorozatnak nincs TheTVDB-száma, amire a Sonarrnak szüksége van.", "Acest serial nu are număr TheTVDB, de care Sonarr are nevoie."],
 };
