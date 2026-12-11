@@ -1,6 +1,6 @@
 /** What only the administrator sees: disk space, deleting movies, and what people are doing. */
 import { useEffect, useState } from 'react';
-import { api, type ActivityReport, type Deletion, type StorageReport } from './api.ts';
+import { api, type ActivityReport, type Deletion, type StorageReport, type StoredShow } from './api.ts';
 import { Art, Link, Spinner } from './components.tsx';
 import { clock, size } from './format.ts';
 import { useApi } from './hooks.ts';
@@ -139,6 +139,233 @@ function SeriesInMovieFolders({ onMoved }: { onMoved: () => void }) {
         </>
       )}
       {message && <p className={message.failed ? 'error' : 'muted'} role="status">{message.text}</p>}
+    </section>
+  );
+}
+
+/** Episodes of one show, season or the whole show, picked for deleting. */
+interface Pick {
+  label: string;
+  ids: number[];
+  bytes: number;
+}
+
+/** A checkbox that can be half chosen. */
+function Tri({ ids, selected, toggle }: { ids: number[]; selected: ReadonlySet<number>; toggle: (on: boolean) => void }) {
+  const count = ids.filter((id) => selected.has(id)).length;
+  return (
+    <input
+      type="checkbox"
+      checked={count > 0 && count === ids.length}
+      ref={(el) => {
+        if (el) el.indeterminate = count > 0 && count < ids.length;
+      }}
+      onChange={(e) => toggle(e.target.checked)}
+    />
+  );
+}
+
+/** TV shows on the disk: delete a whole show, a season or single episodes. */
+function TvStorage({ shows, reload }: { shows: StoredShow[]; reload: () => void }) {
+  const [text, setText] = useState('');
+  const [order, setOrder] = useState<'size' | 'title'>('size');
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set());
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [asking, setAsking] = useState<Pick[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ text: string; failed: boolean } | null>(null);
+
+  const wanted = text.trim().toLowerCase();
+  const list = shows
+    .filter((show) => show.title.toLowerCase().includes(wanted))
+    .sort((a, b) => (order === 'title' ? a.title.localeCompare(b.title, language()) : b.bytes - a.bytes));
+  const allIds = list.flatMap((show) => show.seasons.flatMap((s) => s.episodes.map((e) => e.id)));
+  const bytesOf = new Map(shows.flatMap((show) => show.seasons.flatMap((s) => s.episodes.map((e) => [e.id, e.bytes] as const))));
+  const total = (ids: number[]) => ids.reduce((sum, id) => sum + (bytesOf.get(id) ?? 0), 0);
+  const chosen = [...selected].filter((id) => bytesOf.has(id));
+
+  const set = (ids: number[], on: boolean) => {
+    const next = new Set(selected);
+    for (const id of ids) {
+      if (on) next.add(id);
+      else next.delete(id);
+    }
+    setSelected(next);
+  };
+  const fold = (key: string) => {
+    const next = new Set(open);
+    if (!next.delete(key)) next.add(key);
+    setOpen(next);
+  };
+  const season = (n: number) => (n === 0 ? t('Specials') : t('Season {number}', { number: n }));
+
+  /** What a delete of the chosen episodes is made of, for the confirmation. */
+  const describe = (ids: number[]): Pick[] =>
+    shows.flatMap((show) =>
+      show.seasons.flatMap((s) => {
+        const mine = s.episodes.filter((e) => ids.includes(e.id)).map((e) => e.id);
+        return mine.length ? [{ label: `${show.title} · ${season(s.season)}`, ids: mine, bytes: total(mine) }] : [];
+      }),
+    );
+  const remove = () => {
+    const ids = asking!.flatMap((p) => p.ids);
+    setBusy(true);
+    api<{ deleted: number; warning: string | null }>('/storage/episodes/delete', { body: { ids } }).then(
+      ({ deleted, warning }) => {
+        set(ids, false);
+        setMessage({
+          text: [t('Episodes deleted: {count}', { count: deleted }), ...(warning ? [t(warning)] : [])].join(' · '),
+          failed: Boolean(warning),
+        });
+      },
+      (e: Error) => setMessage({ text: e.message, failed: true }),
+    ).finally(() => {
+      setBusy(false);
+      setAsking(null);
+      reload();
+    });
+  };
+
+  return (
+    <section className="panel">
+      <h2>{t('Downloaded TV shows')}</h2>
+      <p className="muted">
+        {t('{count} shows, {size}', { count: shows.length, size: size(total(shows.flatMap((s) => s.seasons.flatMap((x) => x.episodes.map((e) => e.id))))) })}.{' '}
+        {t('Deleting removes the files from the disk. This cannot be undone.')}
+      </p>
+      {message && (
+        <p className={message.failed ? 'error' : 'success'} role="status">
+          {message.text}
+        </p>
+      )}
+      <div className="filters">
+        <input type="search" value={text} placeholder={t('Find a show')} aria-label={t('Find a show')} onChange={(e) => setText(e.target.value)} />
+        <select value={order} aria-label={t('Sort by')} onChange={(e) => setOrder(e.target.value as typeof order)}>
+          <option value="size">{t('Largest first')}</option>
+          <option value="title">{t('Title')}</option>
+        </select>
+      </div>
+      <div className="bulk">
+        <label>
+          <Tri ids={allIds} selected={selected} toggle={(on) => set(allIds, on)} />
+          {t('Select all')}
+        </label>
+        <span className="muted">
+          {chosen.length > 0 && t('Selected: {count} ({size})', { count: chosen.length, size: size(total(chosen)) })}
+        </span>
+        <button type="button" className="button small danger" disabled={!chosen.length} onClick={() => setAsking(describe(chosen))}>
+          {t('Delete selected')}
+        </button>
+      </div>
+      <ul className="libraries movies">
+        {list.map((show) => {
+          const ids = show.seasons.flatMap((s) => s.episodes.map((e) => e.id));
+          const shown = open.has(`s${show.id}`);
+          return (
+            <li key={show.id} className="tree">
+              <div className="row">
+                <label>
+                  <Tri ids={ids} selected={selected} toggle={(on) => set(ids, on)} />
+                  <Art src={show.poster} title={show.title} />
+                  <span>
+                    <strong>{show.year ? `${show.title} (${show.year})` : show.title}</strong>
+                    <small>
+                      {t('{count} episodes', { count: show.episodes })} · {size(show.bytes)}
+                    </small>
+                  </span>
+                </label>
+                <button type="button" className="button small" aria-expanded={shown} onClick={() => fold(`s${show.id}`)}>
+                  {shown ? t('Hide') : t('Seasons')}
+                </button>
+                <button type="button" className="button small" onClick={() => setAsking(describe(ids))}>
+                  {t('Delete')}
+                </button>
+              </div>
+              {shown && (
+                <ul>
+                  {show.seasons.map((s) => {
+                    const seasonIds = s.episodes.map((e) => e.id);
+                    const key = `${show.id}-${s.season}`;
+                    return (
+                      <li key={key}>
+                        <div className="row">
+                          <label>
+                            <Tri ids={seasonIds} selected={selected} toggle={(on) => set(seasonIds, on)} />
+                            <span>
+                              <strong>{season(s.season)}</strong>
+                              <small>
+                                {t('{count} episodes', { count: s.episodes.length })} · {size(s.bytes)}
+                              </small>
+                            </span>
+                          </label>
+                          <button type="button" className="button small" aria-expanded={open.has(key)} onClick={() => fold(key)}>
+                            {open.has(key) ? t('Hide') : t('Episodes')}
+                          </button>
+                          <button type="button" className="button small" onClick={() => setAsking(describe(seasonIds))}>
+                            {t('Delete')}
+                          </button>
+                        </div>
+                        {open.has(key) && (
+                          <ul>
+                            {s.episodes.map((e) => (
+                              <li key={e.id} className="row">
+                                <label>
+                                  <input type="checkbox" checked={selected.has(e.id)} onChange={(ev) => set([e.id], ev.target.checked)} />
+                                  <span>
+                                    <strong>
+                                      {`${s.season}x${String(e.episode).padStart(2, '0')}`}
+                                      {e.title ? ` · ${e.title}` : ''}
+                                    </strong>
+                                    <small>{size(e.bytes)}</small>
+                                  </span>
+                                </label>
+                                <button type="button" className="button small" onClick={() => setAsking(describe([e.id]))}>
+                                  {t('Delete')}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {list.length === 0 && <p className="muted">{t('No TV shows found.')}</p>}
+
+      {asking && (
+        <Modal title={t('Delete episodes')} close={() => !busy && setAsking(null)}>
+          <div className="confirm-delete">
+            <p>
+              {t('These will be deleted from the disk ({size}). This cannot be undone.', {
+                size: size(asking.reduce((sum, p) => sum + p.bytes, 0)),
+              })}
+            </p>
+            <ul>
+              {asking.map((p) => (
+                <li key={p.label}>
+                  <strong>{p.label}</strong>
+                  <small>
+                    {t('{count} episodes', { count: p.ids.length })} · {size(p.bytes)}
+                  </small>
+                </li>
+              ))}
+            </ul>
+            <div className="actions">
+              <button type="button" className="button danger" disabled={busy} onClick={remove}>
+                {busy ? t('Deleting…') : t('Delete permanently')}
+              </button>
+              <button type="button" className="button" disabled={busy} onClick={() => setAsking(null)}>
+                {t('Cancel')}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </section>
   );
 }
@@ -327,6 +554,8 @@ export function StorageSettings() {
         </ul>
         {movies.length === 0 && <p className="muted">{t('No movies found.')}</p>}
       </section>
+
+      <TvStorage shows={data.shows} reload={reload} />
 
       {doomed && (
         <Modal title={t('Delete movies')} close={() => done === null && setDoomed(null)}>

@@ -370,7 +370,22 @@ export async function api<T = { ok: true }>(
   return data as T;
 }
 
+export interface StoredShow {
+  id: number;
+  title: string;
+  year: number | null;
+  poster: string | null;
+  bytes: number;
+  episodes: number;
+  seasons: {
+    season: number;
+    bytes: number;
+    episodes: { id: number; episode: number; title: string | null; bytes: number; path: string }[];
+  }[];
+}
+
 export interface StorageReport {
+  shows: StoredShow[];
   disks: {
     total: number | null;
     free: number | null;

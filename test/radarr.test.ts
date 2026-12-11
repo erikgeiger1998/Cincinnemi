@@ -272,3 +272,42 @@ test('episodes saved in a movie folder are found and moved to the TV show folder
   // The scan that follows a move is allowed to finish before the database closes.
   await new Promise((done) => setTimeout(done, 1500));
 });
+
+test('episodes can be deleted one by one or as a whole show, and empty folders go with them', async () => {
+  const shows = join(root, 'TV');
+  const realShows = (() => { mkdirSync(join(shows, 'Show', 'Season 1'), { recursive: true }); return realpathSync(shows); })();
+  db.prepare("INSERT INTO libraries (kind, path) VALUES ('shows', ?)").run(realShows);
+  const folder = join(realShows, 'Show', 'Season 1');
+  for (const n of [1, 2]) writeFileSync(join(folder, `Show.S01E0${n}.mkv`), 'x'.repeat(n));
+  writeFileSync(join(folder, 'Show.S01E01.srt'), 'sub');
+  const showId = Number(
+    db.prepare("INSERT INTO items (kind, key, root, title, added_at) VALUES ('show', 'show', ?, 'Show', 0)").run(realShows).lastInsertRowid,
+  );
+  const episode = (n: number) =>
+    Number(
+      db.prepare(
+        "INSERT INTO items (kind, key, root, path, parent_id, season, episode, title, signature, added_at) VALUES ('episode', ?, ?, ?, ?, 1, ?, 'E', ?, 0)",
+      ).run(`ep${n}`, realShows, join(folder, `Show.S01E0${n}.mkv`), showId, n, `${n}:0`).lastInsertRowid,
+    );
+  const [one, two] = [episode(1), episode(2)];
+  const asAdmin = { cookie, 'Content-Type': 'application/json' };
+  const del = (ids: number[]) =>
+    fetch(`${base}/api/storage/episodes/delete`, { method: 'POST', headers: asAdmin, body: JSON.stringify({ ids }) });
+
+  const report = (await (await fetch(`${base}/api/storage`, { headers: asAdmin })).json()) as {
+    shows: { title: string; episodes: number; seasons: { episodes: unknown[] }[] }[];
+  };
+  const mine = report.shows.find((s) => s.title === 'Show');
+  assert.equal(mine?.episodes, 2);
+
+  assert.equal((await del([one])).status, 200);
+  assert.equal(existsSync(join(folder, 'Show.S01E01.mkv')), false);
+  assert.equal(existsSync(join(folder, 'Show.S01E01.srt')), false);
+  assert.equal(existsSync(join(folder, 'Show.S01E02.mkv')), true);
+  assert.ok(db.prepare('SELECT 1 FROM items WHERE id = ?').get(showId));
+
+  assert.equal((await del([two])).status, 200);
+  assert.equal(existsSync(join(realShows, 'Show')), false, 'the empty show folder goes too');
+  assert.equal(db.prepare('SELECT 1 FROM items WHERE id = ?').get(showId), undefined);
+  assert.equal((await del([two])).status, 404);
+});

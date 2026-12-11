@@ -207,6 +207,35 @@ export class Sonarr {
     return true;
   }
 
+  /**
+   * Tells Sonarr that episodes were deleted from the disk: it would download them again. A show with
+   * nothing left is taken out of Sonarr; otherwise the deleted episodes stop being monitored.
+   */
+  async forget(
+    show: { tmdbId: number | null; imdbId: string | null; folder: string },
+    episodes: { season: number; episode: number }[],
+    whole: boolean,
+  ): Promise<boolean> {
+    const all = await this.#call<SonarrApiSeries[]>('/series');
+    const series = (Array.isArray(all) ? all : []).find(
+      (s) =>
+        s.id && ((show.tmdbId && s.tmdbId === show.tmdbId) || (show.imdbId && s.imdbId === show.imdbId) ||
+          (s.path && norm(s.path).split('/').pop()!.toLowerCase() === show.folder.toLowerCase())),
+    );
+    if (!series?.id) return false;
+    if (whole) {
+      await this.#call(`/series/${series.id}?deleteFiles=false`, { method: 'DELETE' });
+      return true;
+    }
+    const known = await this.#call<{ id: number; seasonNumber: number; episodeNumber: number }[]>(`/episode?seriesId=${series.id}`);
+    const ids = (Array.isArray(known) ? known : [])
+      .filter((k) => episodes.some((e) => e.season === k.seasonNumber && e.episode === k.episodeNumber))
+      .map((k) => k.id);
+    if (ids.length) await this.#call('/episode/monitor', { method: 'PUT', body: { episodeIds: ids, monitored: false } });
+    await this.#call('/command', { method: 'POST', body: { name: 'RescanSeries', seriesId: series.id } });
+    return true;
+  }
+
   /** What an administrator can choose between. */
   async options(): Promise<{ profiles: { id: number; name: string }[]; folders: { path: string }[] }> {
     const [profiles, folders] = await Promise.all([

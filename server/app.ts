@@ -29,7 +29,7 @@ import { isInside, SERIES_POSTER_PATH, seriesPosterSource, Sonarr, sonarrConfigu
 import { createRouter } from './router.ts';
 import { Scanner } from './scanner.ts';
 import { applyStoredSettings } from './settings.ts';
-import { deleteFiles, planDeletion, READ_ONLY, storageReport } from './storage.ts';
+import { deleteEpisodes, deleteFiles, planDeletion, READ_ONLY, storageReport } from './storage.ts';
 import { findMisfiled, moveMisfiled } from './misfiled.ts';
 import { needsConversion, readTextSubtitle, toWebVtt } from './subtitles.ts';
 import { matchByImdb, unmatchedWhere } from './tmdb.ts';
@@ -1102,6 +1102,26 @@ export async function createApp(
       }
     }
     sendJson(res, 200, { ok: true, warning });
+  });
+
+  /** Deletes episodes (a whole show, a season or single ones) from the disk. */
+  adminOnly('POST', /^\/api\/storage\/episodes\/delete$/, async ({ req, res }, user) => {
+    const body = await readJson(req, 512 * 1024);
+    const ids = Array.isArray(body.ids) ? body.ids.filter((i): i is number => Number.isInteger(i)) : [];
+    if (!ids.length) throw new HttpError(400, 'Choose what to delete.');
+    const result = await deleteEpisodes(db, ids);
+    let warning: string | null = null;
+    for (const show of result.shows) {
+      activity.log(user.id, 'delete', show.title);
+      if (show.whole && show.tmdbId) db.prepare('DELETE FROM sonarr_requests WHERE tmdb_id = ?').run(show.tmdbId);
+      if (!sonarrConfigured(config)) continue;
+      // Sonarr would fetch what was deleted again if it still wanted it.
+      const told = await sonarr.forget(show, show.episodes, show.whole).catch(() => null);
+      if (told === null) {
+        warning = 'The files are deleted, but Sonarr could not be told. Remove them there, or they may be downloaded again.';
+      }
+    }
+    sendJson(res, 200, { ok: true, deleted: result.deleted, warning });
   });
 
   /** Episodes that sit in a movie library, and where they can go. */

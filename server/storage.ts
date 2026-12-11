@@ -1,6 +1,6 @@
 import { constants, type Dirent } from 'node:fs';
 import { access, readdir, realpath, rm, stat, statfs, unlink, lstat } from 'node:fs/promises';
-import { basename, dirname, extname, join } from 'node:path';
+import { basename, dirname, extname, join, relative, sep } from 'node:path';
 import type { Db } from './db.ts';
 import { HttpError } from './http.ts';
 import { isInside, listLibraries } from './libraries.ts';
@@ -54,7 +54,37 @@ export async function storageReport(db: Db) {
       id: number; title: string; year: number | null; path: string; bytes: number | null; addedAt: number;
       poster: string | null;
     }[];
+  const episodes = db
+    .prepare(
+      `SELECT id, parent_id AS showId, season, episode, title, path, CAST(signature AS INTEGER) AS bytes
+       FROM items WHERE kind = 'episode' AND path IS NOT NULL ORDER BY season, episode`,
+    )
+    .all() as {
+      id: number; showId: number; season: number | null; episode: number | null; title: string | null; path: string;
+      bytes: number | null;
+    }[];
+  const shows = (
+    db.prepare("SELECT id, title, year, poster FROM items WHERE kind = 'show'").all() as {
+      id: number; title: string; year: number | null; poster: string | null;
+    }[]
+  ).map((show) => {
+    const own = episodes.filter((e) => e.showId === show.id);
+    const seasons = new Map<number, typeof own>();
+    for (const e of own) seasons.set(e.season ?? 0, [...(seasons.get(e.season ?? 0) ?? []), e]);
+    return {
+      id: show.id, title: show.title, year: show.year,
+      poster: show.poster ? `/api/images/${show.id}/poster?v=${version(show.poster)}` : null,
+      bytes: own.reduce((sum, e) => sum + (e.bytes ?? 0), 0),
+      episodes: own.length,
+      seasons: [...seasons].map(([season, list]) => ({
+        season,
+        bytes: list.reduce((sum, e) => sum + (e.bytes ?? 0), 0),
+        episodes: list.map((e) => ({ id: e.id, episode: e.episode ?? 0, title: e.title, bytes: e.bytes ?? 0, path: e.path })),
+      })),
+    };
+  });
   return {
+    shows,
     disks: [...disks.values()],
     movies: movies.map((movie) => ({
       ...movie,
@@ -166,4 +196,93 @@ export async function deleteFiles(plan: Deletion, video: string): Promise<void> 
     if (['EROFS', 'EACCES', 'EPERM'].includes(code)) throw new HttpError(403, READ_ONLY);
     throw error;
   }
+}
+
+/** Whether anything in a folder is a video that belongs to the library (and not an extra). */
+async function holdsVideo(folder: string): Promise<boolean> {
+  for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+    if (entry.isDirectory()) {
+      if (!isExtraFolder(entry.name) && (await holdsVideo(join(folder, entry.name)))) return true;
+    } else if (VIDEO_EXTENSIONS.has(extname(entry.name).toLowerCase()) && !isExtraFile(basename(entry.name, extname(entry.name)))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export interface DeletedEpisodes {
+  deleted: number;
+  /** Each show that lost episodes, so that Sonarr can be told. */
+  shows: {
+    id: number; title: string; tmdbId: number | null; imdbId: string | null;
+    /** The folder the show has in its library. */
+    folder: string;
+    /** Nothing of the show is left. */
+    whole: boolean;
+    episodes: { season: number; episode: number }[];
+  }[];
+}
+
+/**
+ * Deletes episodes from the disk and the library: each video with the files named after it, then any
+ * folder (a season, the show) that has no video left. Nothing is touched unless every folder can be written to.
+ */
+export async function deleteEpisodes(db: Db, ids: number[]): Promise<DeletedEpisodes> {
+  const roots = listLibraries(db).filter((l) => l.kind === 'shows').map((l) => l.path);
+  const rows = ids
+    .map((id) =>
+      db.prepare("SELECT id, parent_id AS showId, season, episode, path, root FROM items WHERE id = ? AND kind = 'episode'").get(id) as
+        | { id: number; showId: number; season: number | null; episode: number | null; path: string; root: string }
+        | undefined,
+    )
+    .filter((row): row is NonNullable<typeof row> => Boolean(row) && roots.includes(row!.root));
+  if (!rows.length) throw new HttpError(404, 'Those episodes are no longer in the library.');
+
+  for (const row of rows) {
+    const info = await lstat(row.path).catch(() => null);
+    if (!info?.isFile()) throw new HttpError(404, 'The video file is missing. Check that your media storage is mounted.');
+    const [target, root] = await Promise.all([realpath(row.path), realpath(row.root)]);
+    if (!isInside(target, root)) throw new HttpError(403, 'That file is outside its library, so it is not deleted.');
+    if (!(await writable(dirname(row.path)))) throw new HttpError(403, READ_ONLY);
+  }
+
+  try {
+    for (const row of rows) {
+      const files = await besideFiles(row.path);
+      await unlink(row.path);
+      for (const file of files) if (file !== row.path) await rm(file, { force: true });
+    }
+    // Folders with no video left go, innermost first, up to the library folder.
+    const folders = new Set<string>();
+    for (const row of rows) {
+      for (let dir = dirname(row.path); dir !== row.root && isInside(dir, row.root); dir = dirname(dir)) folders.add(dir);
+    }
+    for (const dir of [...folders].sort((a, b) => b.length - a.length)) {
+      if (!(await stat(dir).catch(() => null))) continue;
+      if (!(await holdsVideo(dir))) await rm(dir, { recursive: true, force: true });
+    }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? '';
+    if (['EROFS', 'EACCES', 'EPERM'].includes(code)) throw new HttpError(403, READ_ONLY);
+    throw error;
+  }
+
+  const shows: DeletedEpisodes['shows'] = [];
+  for (const showId of new Set(rows.map((r) => r.showId))) {
+    const mine = rows.filter((r) => r.showId === showId);
+    for (const row of mine) db.prepare('DELETE FROM items WHERE id = ?').run(row.id);
+    const left = (db.prepare("SELECT COUNT(*) AS n FROM items WHERE parent_id = ? AND kind = 'episode'").get(showId) as { n: number }).n;
+    const show = db.prepare('SELECT title, tmdb_id, imdb_id FROM items WHERE id = ?').get(showId) as
+      | { title: string; tmdb_id: number | null; imdb_id: string | null }
+      | undefined;
+    if (!left) db.prepare('DELETE FROM items WHERE id = ?').run(showId);
+    if (!show) continue;
+    shows.push({
+      id: showId, title: show.title, tmdbId: show.tmdb_id, imdbId: show.imdb_id,
+      folder: relative(mine[0]!.root, mine[0]!.path).split(sep)[0]!,
+      whole: left === 0,
+      episodes: mine.map((r) => ({ season: r.season ?? 0, episode: r.episode ?? 0 })),
+    });
+  }
+  return { deleted: rows.length, shows };
 }

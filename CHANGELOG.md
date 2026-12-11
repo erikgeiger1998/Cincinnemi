@@ -3,6 +3,9 @@
 ## Unreleased
 
 Added
+- Settings → Storage lists TV shows too: delete a whole show, a season or single episodes, from the
+  disk, after showing what goes. Folders left empty go with them, and Sonarr is told, so it does not
+  download them again
 - Settings → Storage: finds episodes that were saved in a movie folder (and so show up as movies),
   and moves them to a TV show folder, such as Sorozatok, after showing what goes. Sonarr is told
   about the new place. The server needs write access to the media for this

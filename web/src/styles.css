@@ -587,3 +587,10 @@ html.tv { font-size: clamp(18px, 1.5vw, 40px); }
 .tv .radarr-results .open:focus { outline: none; }
 .tv .radarr-results .open:focus .frame { box-shadow: 0 0 0 5px var(--accent); }
 .tv .hero .actions select:focus { outline: 4px solid var(--accent); outline-offset: 2px; }
+/* TV shows in Storage: a show, its seasons and its episodes, one inside the other. */
+.libraries.movies li.tree { display: block; }
+.libraries.movies .tree .row, .libraries.movies li.row { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 10px; }
+.libraries.movies .tree .row > label { flex: 1; }
+.libraries.movies .tree ul { list-style: none; margin: 10px 0 0 28px; padding: 0; }
+.libraries.movies .tree ul li { display: block; padding: 10px 0 0; margin-top: 10px; }
+.libraries.movies .tree ul li.row { display: flex; padding: 8px 0 0; }
