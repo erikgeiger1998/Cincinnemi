@@ -509,4 +509,7 @@ export const TRANSLATIONS: Record<string, [hu: string, ro: string]> = {
   "Choose what to delete.": ["Válaszd ki, mit törölsz.", "Alege ce vrei să ștergi."],
   "Those episodes are no longer in the library.": ["Ezek az epizódok már nincsenek a könyvtárban.", "Aceste episoade nu mai sunt în bibliotecă."],
   "The files are deleted, but Sonarr could not be told. Remove them there, or they may be downloaded again.": ["A fájlok törlődtek, de a Sonarrt nem sikerült értesíteni. Távolítsd el ott is, különben újra letöltődhetnek.", "Fișierele au fost șterse, dar Sonarr nu a putut fi anunțat. Elimină-le și de acolo, altfel pot fi descărcate din nou."],
+  "Released for": ["Kiadva ennek", "Lansat pentru"],
+  "Released anywhere": ["Bárhol kiadva", "Lansat oriunde"],
+  "Released for: {language}": ["Kiadva: {language}", "Lansat pentru: {language}"],
 };

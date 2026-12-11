@@ -3,6 +3,9 @@
 ## Unreleased
 
 Added
+- Discover can show only titles released for the market of a language, such as Hungary: films by
+  their release there, TV shows by where they can be watched. It is a good sign of a dub or subtitles,
+  not a promise of one
 - Settings → Storage lists TV shows too: delete a whole show, a season or single episodes, from the
   disk, after showing what goes. Folders left empty go with them, and Sonarr is told, so it does not
   download them again

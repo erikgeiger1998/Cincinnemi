@@ -333,6 +333,7 @@ export async function createApp(
       yearFrom: number('from', 1888, 2100),
       yearTo: number('to', 1888, 2100),
       original: LANGUAGE_CODES.includes(original) ? original : undefined,
+      market: LANGUAGE_CODES.includes(url.searchParams.get('market') ?? '') ? url.searchParams.get('market')! : undefined,
       page: number('page', 1, 20) ?? 1,
     });
     sendJson(res, 200, {

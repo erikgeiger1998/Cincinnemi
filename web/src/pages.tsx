@@ -521,9 +521,10 @@ export function DiscoverPage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [original, setOriginal] = useState('');
+  const [market, setMarket] = useState('');
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState<Discovered[]>([]);
-  const query = new URLSearchParams({ type, browse, genre, from, to, original, page: String(page) });
+  const query = new URLSearchParams({ type, browse, genre, from, to, original, market, page: String(page) });
   for (const [key, value] of [...query]) if (!value) query.delete(key);
   const { data, error, reload } = useApi<{
     genres: { id: number; name: string }[];
@@ -592,6 +593,14 @@ export function DiscoverPage() {
           {LANGUAGES.map((code) => (
             <option key={code} value={code}>
               {languageName(code)}
+            </option>
+          ))}
+        </select>
+        <select value={market} onChange={change(setMarket)} aria-label={t('Released for')}>
+          <option value="">{t('Released anywhere')}</option>
+          {LANGUAGES.map((code) => (
+            <option key={code} value={code}>
+              {t('Released for: {language}', { language: languageName(code) })}
             </option>
           ))}
         </select>

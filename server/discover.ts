@@ -1,6 +1,7 @@
 import type { Config } from './config.ts';
 import type { Db } from './db.ts';
 import { HttpError } from './http.ts';
+import { MARKET } from './languages.ts';
 import { chooseBackdrop, chooseLogo, chooseTrailer } from './tmdb.ts';
 
 const API = 'https://api.themoviedb.org/3';
@@ -76,6 +77,8 @@ export interface Filters {
   yearTo?: number;
   /** The language the film was made in, such as "hu". */
   original?: string;
+  /** A language whose market the title was released in, such as "hu". */
+  market?: string;
   page: number;
 }
 
@@ -212,12 +215,12 @@ export class Discover {
   }
 
   async #browse(kind: Kind, userId: number, filters: Filters): Promise<TmdbMovie[]> {
-    const { type, browse, genre, yearFrom, yearTo, original, page } = filters;
+    const { type, browse, genre, yearFrom, yearTo, original, market, page } = filters;
     const today = new Date().toISOString().slice(0, 10);
     const chosen = genre ? await this.#genreFor(kind, type, genre) : undefined;
     // A genre this kind does not have leaves nothing to show of it.
     if (genre && chosen === null) return [];
-    const filtered = chosen || yearFrom || yearTo || original;
+    const filtered = chosen || yearFrom || yearTo || original || market;
     if (browse === 'recommended' && !filtered) return this.#recommended(kind, userId, page);
     if (browse === 'trending' && !filtered) {
       return (await this.#call<{ results: TmdbMovie[] }>(`/trending/${kind}/week`, { page: String(page) })).results;
@@ -231,6 +234,17 @@ export class Discover {
     };
     if (chosen) query.with_genres = String(chosen);
     if (original) query.with_original_language = original;
+    if (market && MARKET[market]) {
+      if (kind === 'movie') {
+        // Released there in cinemas, online, on disc or on television.
+        query.region = MARKET[market];
+        query.with_release_type = '2|3|4|5|6';
+      } else {
+        // TV shows have no release dates by country; what can be watched there stands in.
+        query.watch_region = MARKET[market];
+        query.with_watch_monetization_types = 'flatrate|free|ads|rent|buy';
+      }
+    }
     if (yearFrom) query[`${date}.gte`] = `${yearFrom}-01-01`;
     // New releases must already be out.
     const last = yearTo ? `${yearTo}-12-31` : browse === 'new' ? today : '';

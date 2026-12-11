@@ -149,6 +149,9 @@ test('Discover mixes movies and TV shows, and asks Sonarr for a show by its TheT
   const fake = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = new URL(String(input));
     asked.push(`${init.method ?? 'GET'} ${url.hostname}${url.pathname}?${url.searchParams.get('with_genres') ?? ''}`);
+    if (url.searchParams.has('region') || url.searchParams.has('watch_region')) {
+      asked.push(`market ${url.pathname} ${url.searchParams.get('region') ?? url.searchParams.get('watch_region')}`);
+    }
     if (url.hostname === 'sonarr.test') {
       if (url.pathname.endsWith('/series/lookup')) return Response.json([{ tvdbId: 99, title: 'Show', year: 2021 }]);
       if (url.pathname.endsWith('/qualityprofile')) return Response.json([{ id: 1, name: 'HD' }]);
@@ -195,6 +198,10 @@ test('Discover mixes movies and TV shows, and asks Sonarr for a show by its TheT
     // A genre that TV does not have leaves only films.
     const horror = await get('/api/discover?type=all&browse=popular&genre=27');
     assert.deepEqual(horror.movies.map((m) => m.title), ['A film']);
+
+    // Released in Hungary: asked of movies by release, and of TV shows by where they can be watched.
+    await get('/api/discover?type=all&browse=popular&market=hu');
+    assert.ok(asked.includes('market /3/discover/movie HU') && asked.includes('market /3/discover/tv HU'), asked.join());
 
     const tv = await get('/api/discover?type=tv&browse=popular');
     assert.equal(tv.type, 'tv');
