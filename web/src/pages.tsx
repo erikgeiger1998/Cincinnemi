@@ -271,6 +271,9 @@ interface Requests<T> {
   requests: T[];
 }
 
+/** How many more requests each press of "Show more" adds. */
+const REQUESTS_PAGE = 20;
+
 /** Movies and series someone asked for, and how far each has come. */
 export function RequestsPage() {
   const movies = useApi<Requests<RadarrRequest>>('/radarr/requests');
@@ -286,6 +289,7 @@ export function RequestsPage() {
     return () => clearInterval(timer);
   }, [reload]);
   const [notice, setNotice] = useState<{ key: string; text: string } | null>(null);
+  const [shown, setShown] = useState(REQUESTS_PAGE);
   const error = movies.error || series.error;
   if (error) return <Failed error={error} retry={reload} />;
   if (!movies.data || !series.data) return <Spinner />;
@@ -331,7 +335,7 @@ export function RequestsPage() {
       {series.data.problem && <p className="error">{series.data.problem}</p>}
       {requests.length ? (
         <ul className="requests">
-          {requests.map((r) => {
+          {requests.slice(0, shown).map((r) => {
             const key = `${r.service}-${idOf(r)}`;
             const to = link(r);
             return (
@@ -369,6 +373,11 @@ export function RequestsPage() {
         </ul>
       ) : (
         <p className="muted">{t('Search for a movie or a series and choose it to request it.')}</p>
+      )}
+      {requests.length > shown && (
+        <button className="button" onClick={() => setShown((n) => n + REQUESTS_PAGE)}>
+          {t('Show more')}
+        </button>
       )}
     </main>
   );

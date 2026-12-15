@@ -443,7 +443,7 @@ export async function createApp(
         `SELECT r.tmdb_id, r.title, r.year, r.poster, r.requested_at, r.language, COALESCE(u.display_name, u.username) AS asked_by,
                 (SELECT id FROM items WHERE kind = 'movie' AND tmdb_id = r.tmdb_id LIMIT 1) AS item_id
          FROM radarr_requests r LEFT JOIN users u ON u.id = r.user_id
-         WHERE (? = 1 OR r.user_id = ?) ORDER BY r.requested_at DESC LIMIT 100`,
+         WHERE (? = 1 OR r.user_id = ?) ORDER BY r.requested_at DESC`,
       )
       .all(user.isAdmin ? 1 : 0, user.id) as {
         tmdb_id: number; title: string; year: number | null; poster: string | null;
@@ -612,7 +612,7 @@ export async function createApp(
         `SELECT r.tvdb_id, r.tmdb_id, r.imdb_id, r.title, r.year, r.poster, r.requested_at, r.language,
                 COALESCE(u.display_name, u.username) AS asked_by
          FROM sonarr_requests r LEFT JOIN users u ON u.id = r.user_id
-         WHERE (? = 1 OR r.user_id = ?) ORDER BY r.requested_at DESC LIMIT 100`,
+         WHERE (? = 1 OR r.user_id = ?) ORDER BY r.requested_at DESC`,
       )
       .all(user.isAdmin ? 1 : 0, user.id) as {
         tvdb_id: number; tmdb_id: number | null; imdb_id: string | null; title: string; year: number | null;
