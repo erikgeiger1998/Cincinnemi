@@ -129,17 +129,21 @@ const KEY = /^\d+-[0-9a-f]{12}$/;
 export class Previews {
   #config: Config;
   #hardware: () => Hardware;
-  /** True while someone's video is being converted; prepared-ahead previews then wait. */
+  /** True while someone is watching; previews then wait. */
   #busy: () => boolean;
+  #checkMs: number;
   #folder: string;
   #queue: { key: string; source: PreviewSource; urgent: boolean }[] = [];
   #working: string | null = null;
   #process: ChildProcess | undefined;
   #failed = new Set<string>();
   #retry: NodeJS.Timeout | undefined;
+  /** Set when the running FFmpeg was stopped because someone started watching. */
+  #interrupted = false;
   #closed = false;
 
-  constructor(config: Config, hardware: () => Hardware, busy: () => boolean = () => false) {
+  constructor(config: Config, hardware: () => Hardware, busy: () => boolean = () => false, checkMs = 5_000) {
+    this.#checkMs = checkMs;
     this.#config = config;
     this.#hardware = hardware;
     this.#busy = busy;
@@ -197,14 +201,16 @@ export class Previews {
 
   async #work(): Promise<void> {
     if (this.#working || this.#closed || !this.#queue.length) return;
-    if (!this.#queue[0]!.urgent && this.#busy()) {
+    if (this.#busy()) {
       clearTimeout(this.#retry);
       this.#retry = setTimeout(() => void this.#work(), 60_000);
       this.#retry.unref();
       return;
     }
-    const { key, source } = this.#queue.shift()!;
+    const job = this.#queue.shift()!;
+    const { key, source } = job;
     this.#working = key;
+    this.#interrupted = false;
     try {
       await this.#make(key, source);
     } catch (error) {
@@ -215,6 +221,8 @@ export class Previews {
     } finally {
       await rm(`${this.file(key)}.part`, { force: true });
       this.#working = null;
+      // Started again from the beginning once nobody is watching.
+      if (this.#interrupted && !this.#closed) this.#queue.unshift(job);
       void this.#work();
     }
   }
@@ -246,10 +254,11 @@ export class Previews {
     // Correct colours matter more than which chip does the encoding.
     for (const tonemap of hdr ? [true, false] : [false]) {
       for (const encoder of encoders) {
-        if (this.#closed) return;
+        if (this.#closed || this.#interrupted) return;
         failure = await this.#run(
           previewArgs({ path, moments, audio, tonemap, encoder, device: this.#config.vaapiDevice, output: part }),
         );
+        if (this.#interrupted) return;
         if (!failure) {
           // Older versions go first, so that a title never has two previews at once.
           await this.#forget(source.id, key);
@@ -298,10 +307,19 @@ export class Previews {
       } catch {
         // Lower priority is a courtesy.
       }
+      const check = setInterval(() => {
+        if (!this.#busy()) return;
+        this.#interrupted = true;
+        child.kill('SIGKILL');
+      }, this.#checkMs);
       let errors = '';
       child.stderr.on('data', (chunk: Buffer) => (errors = (errors + chunk).slice(-2000)));
-      child.on('error', (error) => resolve(error.message));
-      child.on('close', (code) => resolve(code === 0 ? '' : errors || `ffmpeg exited with ${code}`));
+      const done = (failure: string) => {
+        clearInterval(check);
+        resolve(failure);
+      };
+      child.on('error', (error) => done(error.message));
+      child.on('close', (code) => done(code === 0 ? '' : errors || `ffmpeg exited with ${code}`));
     });
   }
 }

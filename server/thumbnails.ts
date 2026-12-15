@@ -103,17 +103,8 @@ export class Thumbnails {
 
   async #drain(): Promise<void> {
     while (this.#queue.length && !this.#closed) {
-      // Never compete with the people who are watching.
-      if (this.#busy()) {
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, this.#retryMs);
-          this.#wake = () => {
-            clearTimeout(timer);
-            resolve();
-          };
-        });
-        continue;
-      }
+      await this.#idle();
+      if (this.#closed) return;
       const source = this.#queue.shift()!;
       const name = this.#name(source);
       try {
@@ -126,6 +117,19 @@ export class Thumbnails {
       } finally {
         this.#working.delete(name);
       }
+    }
+  }
+
+  /** Never compete with the people who are watching. */
+  async #idle(): Promise<void> {
+    while (this.#busy() && !this.#closed) {
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, this.#retryMs);
+        this.#wake = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
     }
   }
 
@@ -144,6 +148,9 @@ export class Thumbnails {
     try {
       let good = -1;
       for (let i = 0; i < count && !this.#closed; i++) {
+        // Someone may have started watching halfway through a film.
+        await this.#idle();
+        if (this.#closed) break;
         // The keyframe at or before the time: seeking there reads only a little of the file.
         const at = Math.min(i * interval + interval / 2, Math.max(0, duration - 2));
         await run(

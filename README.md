@@ -467,6 +467,10 @@ the disk has room, or change `CINCINNEMI_PREVIEW_CACHE_GB`.
 Each person can stop previews from playing under **Settings → My profile**, and an
 administrator can turn them off under **Settings → Server**.
 
+While someone is watching, previews and timeline pictures wait, and a library scan reads
+one new file at a time with short rests, so that playback comes first. New films can
+therefore take a little longer to show up.
+
 ### Downloads
 
 **Download** on a movie or episode offers two choices:

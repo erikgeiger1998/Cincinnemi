@@ -29,6 +29,9 @@ interface Folder {
   files: string[];
 }
 
+/** The rest a scan takes after each new file while someone is watching, to leave the disk to the player. */
+const WATCHING_PAUSE_MS = 3_000;
+
 /** Lists every folder below root. Symbolic links are ignored so a scan cannot leave the library. */
 async function walk(root: string, problems: string[]): Promise<Folder[]> {
   const folders: Folder[] = [];
@@ -133,13 +136,17 @@ export class Scanner {
   #db: Db;
   #config: Config;
   #request: typeof fetch;
+  #watching: () => boolean;
+  /** Files read in full, which is what competes with a player for the disk. */
+  #probed = 0;
   #current: Promise<void> | null = null;
   #pending = new Set<number | 'all'>();
 
-  constructor(db: Db, config: Config, request: typeof fetch = fetch) {
+  constructor(db: Db, config: Config, request: typeof fetch = fetch, watching: () => boolean = () => false) {
     this.#db = db;
     this.#config = config;
     this.#request = request;
+    this.#watching = watching;
   }
 
   /**
@@ -224,8 +231,11 @@ export class Scanner {
 
     const seen = new Set<string>();
     let next = 0;
-    const worker = async () => {
+    const worker = async (number: number) => {
       while (next < jobs.length) {
+        // While someone watches, one file is read at a time.
+        if (number > 0 && this.#watching()) return;
+        const probed = this.#probed;
         const job = jobs[next++]!;
         seen.add(job.path);
         try {
@@ -235,9 +245,10 @@ export class Scanner {
           this.status.problems.push(`${job.path}: ${(error as Error).message.split('\n')[0]}`);
         }
         this.status.processed++;
+        if (this.#probed > probed && this.#watching()) await new Promise((done) => setTimeout(done, WATCHING_PAUSE_MS));
       }
     };
-    await Promise.all(Array.from({ length: 3 }, worker));
+    await Promise.all(Array.from({ length: 3 }, (_, number) => worker(number)));
 
     if (!complete) return;
     const known = this.#db
@@ -437,6 +448,7 @@ export class Scanner {
       return;
     }
 
+    this.#probed++;
     const media = await probe(this.#config.ffprobe, job.path);
     const tracks = [...subtitles, ...media.subtitles].map((track, id) => ({ ...track, id }));
     // Files added in the past sort by their own date, so a first scan stays meaningful.

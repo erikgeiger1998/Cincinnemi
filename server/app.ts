@@ -37,6 +37,9 @@ import { describeTracks } from './tracks.ts';
 import type { User } from './users.ts';
 import { VERSION } from './version.ts';
 
+/** How long after a player's last request its viewer still counts as watching. */
+const WATCHING_MS = 60_000;
+
 export async function createApp(
   db: Db,
   config: Config,
@@ -45,16 +48,19 @@ export async function createApp(
   applyStoredSettings(db, config);
   seedLibraries(db, config);
   const library = new Library(db);
-  const scanner = new Scanner(db, config, options.fetch);
+  // Direct playback runs no FFmpeg, so the player's requests are what show that someone is watching.
+  let watchedAt = 0;
+  const watching = () => transcoder.converting || Date.now() - watchedAt < WATCHING_MS;
+  const scanner = new Scanner(db, config, options.fetch, watching);
   const subtitles = new SubtitleService(db, config, options.fetch);
   let hardware = await detectHardware(config);
   const transcoder = new Transcoder(config, options.window, () => hardware);
   await transcoder.prepare();
   const downloads = new Downloads(config, () => hardware);
   await downloads.prepare();
-  const previews = new Previews(config, () => hardware, () => transcoder.converting);
+  const previews = new Previews(config, () => hardware, watching);
   await previews.prepare();
-  const thumbnails = new Thumbnails(config, () => transcoder.converting);
+  const thumbnails = new Thumbnails(config, watching);
   await thumbnails.prepare();
   const images = new Images(config.ffmpeg, config.dataDir);
   await images.prepare();
@@ -858,6 +864,7 @@ export async function createApp(
       await transcoder.stop(replaces);
     }
 
+    watchedAt = Date.now();
     const name = downloadName(item);
     activity.log(user.id, 'play', name, 30 * 60_000);
     activity.watching(user, req, {
@@ -934,6 +941,7 @@ export async function createApp(
     }
     // Progress reports double as the heartbeat that keeps a paused conversion alive.
     const alive = typeof sessionId === 'string' ? transcoder.report(sessionId, user.id, position) : true;
+    watchedAt = Date.now();
     library.saveProgress(user.id, item, position);
     activity.watching(user, req, {
       itemId: item.id, title: downloadName(item), position, duration: item.duration ?? 0,
@@ -942,6 +950,7 @@ export async function createApp(
   });
 
   signedIn('GET', /^\/api\/stream\/(\d+)$/, async ({ req, res, params }, user) => {
+    watchedAt = Date.now();
     await sendFile(req, res, findVideo(user, params[0]).path, { 'Cache-Control': 'private, no-cache' });
   });
 

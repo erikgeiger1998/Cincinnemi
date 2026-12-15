@@ -160,7 +160,7 @@ export async function probe(ffprobe: string, path: string): Promise<Probe> {
 export async function grabFrame(ffmpeg: string, path: string, at: number, output: string): Promise<void> {
   await run(
     ffmpeg,
-    ['-v', 'error', '-ss', at.toFixed(2), ...inputArgs(path), '-map', '0:V:0', '-frames:v', '1',
+    ['-v', 'error', '-threads', '1', '-ss', at.toFixed(2), ...inputArgs(path), '-map', '0:V:0', '-frames:v', '1',
       '-vf', "scale='min(1280,iw)':-2", '-q:v', '4', '-y', output],
     { timeout: 60_000 },
   );
