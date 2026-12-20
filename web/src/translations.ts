@@ -62,6 +62,7 @@ export const TRANSLATIONS: Record<string, [hu: string, ro: string]> = {
   "Downloaded, adding to your library…": ["Letöltve, hozzáadás a könyvtárhoz…", "Descărcat, se adaugă în bibliotecă…"],
   "Downloading": ["Letöltés", "Se descarcă"],
   "Problem": ["Probléma", "Problemă"],
+  "Downloaded earlier. Request it again to get it back.": ["Korábban letöltve. Kérd újra, ha ismét kell.", "Descărcat mai devreme. Cere-l din nou ca să-l ai înapoi."],
   "No longer in Radarr": ["Már nincs a Radarrban", "Nu mai este în Radarr"],
   "Found. Looking for a download…": ["Megtalálva. Letöltés keresése…", "Găsit. Se caută o descărcare…"],
   "Requested by {name}": ["Kérte: {name}", "Solicitat de {name}"],

@@ -262,6 +262,7 @@ export async function createApp(
   // ---- Radarr: request a movie, and it appears in the library once downloaded ----
 
   const radarr = new Radarr(config, options.fetch);
+  const DAY = 24 * 60 * 60_000;
   let seenDownloads = -1;
   /** When each finished download last made a scan, so one that never matches is not scanned forever. */
   const scannedFor = new Map<number, number>();
@@ -271,15 +272,32 @@ export async function createApp(
       const waiting = (
         db
           .prepare(
-            "SELECT r.tmdb_id AS id FROM radarr_requests r WHERE NOT EXISTS (SELECT 1 FROM items WHERE kind = 'movie' AND tmdb_id = r.tmdb_id)",
+            'SELECT r.tmdb_id AS id, r.last_search AS lastSearch, r.requested_at AS requestedAt FROM radarr_requests r WHERE r.done_at IS NULL',
           )
-          .all() as { id: number }[]
-      ).map((row) => row.id);
+          .all() as { id: number; lastSearch: number | null; requestedAt: number }[]
+      );
       let scan = false;
       if (waiting.length) {
         const progress = await radarr.progress();
-        for (const id of waiting) {
-          if (progress.get(id)?.state !== 'downloaded') continue;
+        for (const { id, lastSearch, requestedAt } of waiting) {
+          const state = progress.get(id)?.state;
+          if (state === 'searching') {
+            // Nothing found yet: Radarr is asked again once a day until it finds a download.
+            if (Date.now() - (lastSearch ?? requestedAt) > DAY) {
+              db.prepare('UPDATE radarr_requests SET last_search = ? WHERE tmdb_id = ?').run(Date.now(), id);
+              await radarr.search(id).catch(() => undefined);
+            }
+            continue;
+          }
+          if (state !== 'downloaded') continue;
+          // Delivered: the request is finished. Radarr stops watching the movie, so deleting the file
+          // later does not make it download again.
+          if (inLibrary(id)) {
+            db.prepare('UPDATE radarr_requests SET done_at = ? WHERE tmdb_id = ? AND done_at IS NULL').run(Date.now(), id);
+            await radarr.setMonitored(id, false).catch(() => undefined);
+            scannedFor.delete(id);
+            continue;
+          }
           // A movie Radarr has finished is looked for in the libraries now, and again every ten minutes.
           if (Date.now() - (scannedFor.get(id) ?? 0) > 10 * 60_000) {
             scannedFor.set(id, Date.now());
@@ -446,14 +464,14 @@ export async function createApp(
     if (!radarrConfigured(config)) return sendJson(res, 200, { enabled: false, requests: [] });
     const rows = db
       .prepare(
-        `SELECT r.tmdb_id, r.title, r.year, r.poster, r.requested_at, r.language, COALESCE(u.display_name, u.username) AS asked_by,
+        `SELECT r.tmdb_id, r.title, r.year, r.poster, r.requested_at, r.language, r.done_at, COALESCE(u.display_name, u.username) AS asked_by,
                 (SELECT id FROM items WHERE kind = 'movie' AND tmdb_id = r.tmdb_id LIMIT 1) AS item_id
          FROM radarr_requests r LEFT JOIN users u ON u.id = r.user_id
          WHERE (? = 1 OR r.user_id = ?) ORDER BY r.requested_at DESC`,
       )
       .all(user.isAdmin ? 1 : 0, user.id) as {
         tmdb_id: number; title: string; year: number | null; poster: string | null;
-        requested_at: number; language: string | null; asked_by: string | null; item_id: number | null;
+        requested_at: number; language: string | null; done_at: number | null; asked_by: string | null; item_id: number | null;
       }[];
     let progress = new Map<number, Awaited<ReturnType<typeof radarr.progress>> extends Map<number, infer P> ? P : never>();
     let problem: string | null = null;
@@ -462,7 +480,7 @@ export async function createApp(
     } catch (error) {
       problem = error instanceof HttpError ? error.message : 'Radarr cannot be reached.';
     }
-    if ([...progress.values()].some((p) => p.state === 'downloaded') && rows.some((r) => !r.item_id)) void watchRadarr();
+    if ([...progress.values()].some((p) => p.state === 'downloaded') && rows.some((r) => !r.item_id && !r.done_at)) void watchRadarr();
     sendJson(res, 200, {
       enabled: true,
       problem,
@@ -472,10 +490,10 @@ export async function createApp(
         poster: r.poster?.startsWith('/api/') ? r.poster : proxiedPoster(r.poster ?? undefined),
         requestedAt: r.requested_at, language: r.language,
         by: r.asked_by, itemId: r.item_id,
-        progress: r.item_id ? { state: 'ready' } : (progress.get(r.tmdb_id) ?? (problem ? null : { state: 'removed' })),
+        progress: r.item_id ? { state: 'ready' } : r.done_at ? { state: 'done' } : (progress.get(r.tmdb_id) ?? (problem ? null : { state: 'removed' })),
         // Downloaded, but not found by the scans: it may be in a folder that is not a library here.
         warning:
-          !r.item_id && progress.get(r.tmdb_id)?.state === 'downloaded'
+          !r.item_id && !r.done_at && progress.get(r.tmdb_id)?.state === 'downloaded'
             ? `Radarr saved it in ${progress.get(r.tmdb_id)?.folder ?? 'its folder'}. If it does not appear soon, make sure that folder is inside one of your movie libraries.`
             : null,
       })),
@@ -508,6 +526,7 @@ export async function createApp(
     const row = ownRequest(user, params[0]);
     if (!searches.allow(`radarr-add|${user.id}`)) throw new HttpError(429, 'Too many requests. Try again in a few minutes.');
     await radarr.add(row.tmdb_id, row.language && row.language in config.radarrLanguages ? row.language : undefined);
+    db.prepare('UPDATE radarr_requests SET done_at = NULL, last_search = ? WHERE tmdb_id = ?').run(Date.now(), row.tmdb_id);
     void watchRadarr();
     sendJson(res, 200, { ok: true });
   });
@@ -530,6 +549,8 @@ export async function createApp(
       user.id, Date.now(), wanted ?? null,
     );
     activity.log(user.id, 'request', String(title ?? '').slice(0, 200) || `#${tmdbId}`);
+    // Asking for a movie again, for example after deleting it, starts a new request.
+    db.prepare('UPDATE radarr_requests SET done_at = NULL, last_search = ? WHERE tmdb_id = ?').run(Date.now(), tmdbId as number);
     void watchRadarr();
     sendJson(res, 200, { ok: true });
   });

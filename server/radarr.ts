@@ -151,7 +151,8 @@ export class Radarr {
     const movie = Array.isArray(found) ? found.find((m) => m.tmdbId === tmdbId) : undefined;
     if (!movie) throw new HttpError(404, 'Radarr does not know that movie.');
     if (movie.id) {
-      // Already in Radarr: ask it to look for a download again.
+      // Already in Radarr: watch it again, and ask it to look for a download.
+      await this.setMonitored(tmdbId, true);
       await this.#call('/command', { method: 'POST', body: { name: 'MoviesSearch', movieIds: [movie.id] } });
       return;
     }
@@ -169,6 +170,27 @@ export class Radarr {
         minimumAvailability: this.#config.radarrAvailability,
         addOptions: { searchForMovie: true } },
     });
+  }
+
+  /** Radarr's own number for a movie it already knows. */
+  async #idOf(tmdbId: number): Promise<number | undefined> {
+    const found = await this.#call<RadarrApiMovie[]>(`/movie/lookup?term=${encodeURIComponent(`tmdb:${tmdbId}`)}`);
+    return (Array.isArray(found) ? found : []).find((m) => m.tmdbId === tmdbId)?.id;
+  }
+
+  /** Tells Radarr to keep (or stop) looking for a movie. An unmonitored movie is never downloaded again. */
+  async setMonitored(tmdbId: number, monitored: boolean): Promise<void> {
+    const id = await this.#idOf(tmdbId);
+    if (!id) return;
+    const movie = await this.#call<RadarrApiMovie | null>(`/movie/${id}`);
+    if (!movie || movie.monitored === monitored) return;
+    await this.#call(`/movie/${id}`, { method: 'PUT', body: { ...movie, monitored } });
+  }
+
+  /** Asks Radarr to look for a download of a movie it already knows. */
+  async search(tmdbId: number): Promise<void> {
+    const id = await this.#idOf(tmdbId);
+    if (id) await this.#call('/command', { method: 'POST', body: { name: 'MoviesSearch', movieIds: [id] } });
   }
 
   /** Takes the movie out of Radarr, which also stops its download. Files already on disk are kept. */

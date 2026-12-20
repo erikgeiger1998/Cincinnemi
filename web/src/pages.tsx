@@ -320,6 +320,7 @@ export function RequestsPage() {
       case 'downloaded': return t('Downloaded, adding to your library…');
       case 'downloading': return `${t('Downloading')} ${p.percent ?? 0}%${p.timeLeft ? ` · ${p.timeLeft}` : ''}`;
       case 'problem': return `${t('Problem')}: ${p.message ?? ''}`;
+      case 'done': return t('Downloaded earlier. Request it again to get it back.');
       case 'removed': return sonarr ? t('No longer in Sonarr') : t('No longer in Radarr');
       default: return t('Found. Looking for a download…');
     }
