@@ -203,6 +203,15 @@ export const MIGRATIONS = [
   `
   ALTER TABLE radarr_requests ADD COLUMN language TEXT;
   `,
+  `
+  -- done_at: Radarr delivered the movie, so the request is finished and never searched again.
+  -- last_search: when the server last told Radarr to look for a movie it could not find.
+  ALTER TABLE radarr_requests ADD COLUMN done_at INTEGER;
+  ALTER TABLE radarr_requests ADD COLUMN last_search INTEGER;
+  -- Requests that were already downloaded count as finished.
+  UPDATE radarr_requests SET done_at = requested_at
+    WHERE EXISTS (SELECT 1 FROM items WHERE kind = 'movie' AND tmdb_id = radarr_requests.tmdb_id);
+  `,
 ];
 
 export function openDatabase(dataDir: string): Db {

@@ -96,7 +96,7 @@ export interface RadarrRequest {
   itemId: number | null;
   warning?: string | null;
   progress: {
-    state: 'ready' | 'searching' | 'downloading' | 'importing' | 'downloaded' | 'problem' | 'removed';
+    state: 'ready' | 'searching' | 'downloading' | 'importing' | 'downloaded' | 'problem' | 'removed' | 'done';
     percent?: number;
     timeLeft?: string;
     message?: string;
