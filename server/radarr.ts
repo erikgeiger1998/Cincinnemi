@@ -56,6 +56,8 @@ export interface Progress {
   folder?: string;
   /** The video file, as Radarr sees it. */
   file?: string;
+  /** Radarr has the movie, but does not look for it. */
+  idle?: boolean;
 }
 
 /** Posters come from TMDB's image server; the browser gets them through this server instead. */
@@ -118,7 +120,8 @@ export class Radarr {
         overview: m.overview ?? null,
         poster: proxiedPoster(m.images?.find((i) => i.coverType === 'poster')?.remoteUrl),
         genres: m.genres ?? [],
-        requested: Boolean(m.id),
+        // One that Radarr has but no longer looks for can be asked for again.
+        requested: Boolean(m.id) && (Boolean(m.hasFile) || m.monitored !== false),
         downloaded: Boolean(m.hasFile),
       }));
   }
@@ -181,11 +184,16 @@ export class Radarr {
 
   // ---- Another language for a movie that is in the library ----
 
+  /** Radarr's number for a movie in its own list. */
+  async idOf(tmdbId: number): Promise<number | null> {
+    const own = await this.#call<RadarrApiMovie[]>(`/movie?tmdbId=${tmdbId}`);
+    return (Array.isArray(own) ? own : []).find((m) => m.tmdbId === tmdbId)?.id ?? null;
+  }
+
   /** Radarr's number for a movie, adding it (without looking for a download) when Radarr does not know it. */
   async ensure(tmdbId: number, language?: string): Promise<number> {
     // Its own list first: a lookup asks a server on the internet.
-    const own = await this.#call<RadarrApiMovie[]>(`/movie?tmdbId=${tmdbId}`);
-    const known = (Array.isArray(own) ? own : []).find((m) => m.tmdbId === tmdbId)?.id;
+    const known = await this.idOf(tmdbId);
     if (known) return known;
     const found = await this.#call<RadarrApiMovie[]>(`/movie/lookup?term=${encodeURIComponent(`tmdb:${tmdbId}`)}`);
     const movie = (Array.isArray(found) ? found : []).find((m) => m.tmdbId === tmdbId);
@@ -202,7 +210,7 @@ export class Radarr {
   }
 
   /** Downloads one release from the last search. Radarr remembers a search for half an hour. */
-  async grab(release: Release): Promise<void> {
+  async grab(release: Pick<Release, 'guid' | 'indexerId'>): Promise<void> {
     await this.#call('/release', {
       method: 'POST', body: { guid: release.guid, indexerId: release.indexerId }, timeout: 60_000,
     });
@@ -264,7 +272,26 @@ export class Radarr {
     if (id) await this.#call('/command', { method: 'POST', body: { name: 'MoviesSearch', movieIds: [id] } });
   }
 
-  /** Takes the movie out of Radarr, which also stops its download. Files already on disk are kept. */
+  /**
+   * Gives up on a movie: its download is taken out of the download program, and the movie out of Radarr.
+   * Files already on disk are kept. Resolves to the title, or null when Radarr did not have it.
+   */
+  async cancel(tmdbId: number, unfinishedOnly = false): Promise<string | null> {
+    const own = await this.#call<RadarrApiMovie[]>(`/movie?tmdbId=${tmdbId}`);
+    const movie = (Array.isArray(own) ? own : []).find((m) => m.tmdbId === tmdbId);
+    if (!movie?.id) return null;
+    if (movie.hasFile && unfinishedOnly) throw new HttpError(400, 'That movie has already been downloaded.');
+    try {
+      await this.cancelDownloads(movie.id);
+    } catch (error) {
+      // It may have left the queue by itself. A download that goes on must not be hidden, though.
+      if ((await this.queueOf(movie.id)).length) throw error;
+    }
+    await this.#call(`/movie/${movie.id}?deleteFiles=false&addImportExclusion=false`, { method: 'DELETE' });
+    return movie.title ?? '';
+  }
+
+  /** Takes the movie out of Radarr. Files already on disk are kept. */
   async remove(tmdbId: number): Promise<void> {
     const found = await this.#call<RadarrApiMovie[]>(`/movie/lookup?term=${encodeURIComponent(`tmdb:${tmdbId}`)}`);
     const id = (Array.isArray(found) ? found : []).find((m) => m.tmdbId === tmdbId)?.id;
@@ -335,7 +362,7 @@ export class Radarr {
           timeLeft: job.timeleft,
           message: failed ? (job.statusMessages?.[0]?.messages?.[0] ?? job.errorMessage ?? 'Radarr reports a problem.') : undefined,
         });
-      } else result.set(movie.tmdbId, { state: 'searching' });
+      } else result.set(movie.tmdbId, movie.monitored === false ? { state: 'searching', idle: true } : { state: 'searching' });
     }
     return result;
   }

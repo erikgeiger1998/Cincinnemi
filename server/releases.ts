@@ -6,6 +6,8 @@ export interface Release {
   indexerId: number;
   title?: string;
   size?: number;
+  /** Torrents only. */
+  seeders?: number;
   languages?: { name?: string }[];
   quality?: { quality?: { name?: string } };
   /** Their own order: the best release has the lowest. */

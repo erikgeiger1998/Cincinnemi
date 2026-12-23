@@ -50,6 +50,8 @@ export interface SeasonEpisode {
   seasonNumber: number;
   episodeNumber: number;
   hasFile?: boolean;
+  monitored?: boolean;
+  airDateUtc?: string;
   episodeFile?: { path?: string };
 }
 
@@ -239,7 +241,7 @@ export class Sonarr {
   }
 
   /** Downloads one release from the last search. Sonarr remembers a search for half an hour. */
-  async grab(release: Release): Promise<void> {
+  async grab(release: Pick<Release, 'guid' | 'indexerId'>): Promise<void> {
     await this.#call('/release', {
       method: 'POST', body: { guid: release.guid, indexerId: release.indexerId }, timeout: 60_000,
     });
@@ -273,10 +275,39 @@ export class Sonarr {
     }
   }
 
-  /** Takes the series out of Sonarr, which also stops its downloads. Files already on disk are kept. */
+  /** Sonarr's number for a series in its own list. */
+  async idByTvdb(tvdbId: number): Promise<number | null> {
+    const all = await this.#call<SonarrApiSeries[]>('/series');
+    return (Array.isArray(all) ? all : []).find((s) => s.tvdbId === tvdbId)?.id ?? null;
+  }
+
+  /** By season, the episodes that have aired and are wanted, but are not here. */
+  async missing(id: number): Promise<Map<number, number[]>> {
+    const all = await this.#call<SeasonEpisode[]>(`/episode?seriesId=${id}`);
+    const result = new Map<number, number[]>();
+    for (const e of Array.isArray(all) ? all : []) {
+      if (e.hasFile || e.monitored === false || !e.airDateUtc || Date.parse(e.airDateUtc) > Date.now()) continue;
+      result.set(e.seasonNumber, [...(result.get(e.seasonNumber) ?? []), e.episodeNumber]);
+    }
+    // Specials last: they matter least.
+    return new Map([...result].sort(([a], [b]) => (a || Infinity) - (b || Infinity)));
+  }
+
+  /** Takes the series out of Sonarr, and its downloads out of the download program. Files on disk are kept. */
   async remove(tvdbId: number): Promise<void> {
-    const id = (await this.#find(`tvdb:${tvdbId}`)).find((s) => s.tvdbId === tvdbId)?.id;
+    const id = await this.idByTvdb(tvdbId);
     if (!id) return;
+    const jobs = async () =>
+      ((await this.#call<{ records?: SeriesQueueRecord[] }>('/queue?page=1&pageSize=500'))?.records ?? []).filter((r) => r.seriesId === id && r.id);
+    let failure: unknown;
+    for (const record of await jobs()) {
+      // A season pack is listed once per episode, and leaves the queue as a whole.
+      await this.#call(`/queue/${record.id}?removeFromClient=true&blocklist=false&skipRedownload=true`, { method: 'DELETE' }).catch((error: unknown) => {
+        failure = error;
+      });
+    }
+    // A download that goes on must not be hidden.
+    if (failure && (await jobs()).length) throw failure;
     await this.#call(`/series/${id}?deleteFiles=false`, { method: 'DELETE' });
   }
 

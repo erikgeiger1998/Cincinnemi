@@ -35,6 +35,7 @@ import { needsConversion, readTextSubtitle, toWebVtt } from './subtitles.ts';
 import { matchByImdb, unmatchedWhere } from './tmdb.ts';
 import { describeAudio, describeTracks } from './tracks.ts';
 import type { User } from './users.ts';
+import { Matches, type Service } from './matches.ts';
 import { OtherLanguages } from './otherLanguages.ts';
 import { filesOf, forgetFile, soundsOf, versionOfTrack, type ItemFile, type Sound } from './versions.ts';
 import { VERSION } from './version.ts';
@@ -278,6 +279,9 @@ export async function createApp(
   // ---- Radarr: request a movie, and it appears in the library once downloaded ----
 
   const radarr = new Radarr(config, options.fetch);
+  const sonarr = new Sonarr(config, options.fetch);
+  const services = () => ({ radarr: radarrConfigured(config) ? radarr : null, sonarr: sonarrConfigured(config) ? sonarr : null });
+  const matches = new Matches(db, services);
   const DAY = 24 * 60 * 60_000;
   let seenDownloads = -1;
   /** When each finished download last made a scan, so one that never matches is not scanned forever. */
@@ -302,6 +306,7 @@ export async function createApp(
             if (Date.now() - (lastSearch ?? requestedAt) > DAY) {
               db.prepare('UPDATE radarr_requests SET last_search = ? WHERE tmdb_id = ?').run(Date.now(), id);
               await radarr.search(id).catch(() => undefined);
+              matches.forget('radarr', id);
             }
             continue;
           }
@@ -332,6 +337,33 @@ export async function createApp(
   };
   let radarrTimer: NodeJS.Timeout | undefined;
 
+  /** Finds out what there is for requests that Radarr or Sonarr could not fill. */
+  const watchMatches = async () => {
+    const open = (sql: string) => (db.prepare(sql).all() as { id: number }[]).map((r) => r.id);
+    await matches
+      .tick({
+        radarr: open('SELECT tmdb_id AS id FROM radarr_requests WHERE done_at IS NULL ORDER BY requested_at DESC'),
+        sonarr: open('SELECT tvdb_id AS id FROM sonarr_requests ORDER BY requested_at DESC'),
+      })
+      .catch(() => {
+        /* Radarr or Sonarr may be down; try again next time. */
+      });
+  };
+  let matchTimer: NodeJS.Timeout | undefined;
+
+  /** What a tile says about something that was asked for, and whether this person can take it back. */
+  const requestOf = (user: User, service: Service, id: number) => {
+    const row = db
+      .prepare(service === 'radarr' ? 'SELECT user_id FROM radarr_requests WHERE tmdb_id = ?' : 'SELECT user_id FROM sonarr_requests WHERE tvdb_id = ?')
+      .get(id) as { user_id: number | null } | undefined;
+    return {
+      id,
+      // An administrator can also take back a movie that was added in Radarr itself.
+      canCancel: row ? user.isAdmin || row.user_id === user.id : user.isAdmin && service === 'radarr',
+      matches: matches.summary(service, id),
+    };
+  };
+
   signedIn('GET', /^\/api\/radarr\/search$/, async ({ res, url }, user) => {
     if (!radarrConfigured(config)) return sendJson(res, 200, { enabled: false, languages: [], movies: [] });
     const text = (url.searchParams.get('q') ?? '').trim().slice(0, 100);
@@ -341,7 +373,10 @@ export async function createApp(
       (db.prepare("SELECT tmdb_id FROM items WHERE kind = 'movie' AND tmdb_id IS NOT NULL").all() as { tmdb_id: number }[])
         .map((r) => r.tmdb_id),
     );
-    const movies = (await radarr.lookup(text)).map((m) => ({ ...m, inLibrary: have.has(m.tmdbId) }));
+    const movies = (await radarr.lookup(text)).map((m) => ({
+      ...m, inLibrary: have.has(m.tmdbId),
+      request: m.requested && !m.downloaded ? requestOf(user, 'radarr', m.tmdbId) : null,
+    }));
     sendJson(res, 200, { enabled: true, languages: Object.keys(config.radarrLanguages), movies });
   });
 
@@ -377,7 +412,13 @@ export async function createApp(
       page: number('page', 1, 20) ?? 1,
     });
     sendJson(res, 200, {
-      types, type, genres: await discover.genres(type), movies, more,
+      types, type, genres: await discover.genres(type), more,
+      movies: movies.map((m) => {
+        const id = !m.requested ? undefined : m.series
+          ? (db.prepare('SELECT tvdb_id AS id FROM sonarr_requests WHERE tmdb_id = ?').get(m.tmdbId) as { id: number } | undefined)?.id
+          : m.tmdbId;
+        return { ...m, request: id ? requestOf(user, m.series ? 'sonarr' : 'radarr', id) : null };
+      }),
       languages: Object.keys(config.radarrLanguages),
       seriesLanguages: Object.keys(config.sonarrLanguages),
     });
@@ -411,12 +452,16 @@ export async function createApp(
     return found?.id ?? null;
   };
 
+  /** While nothing is being downloaded: what else there is, or that a choice is about to start. */
+  const lookedFor = (service: Service, id: number, state: string | undefined) =>
+    state === 'searching' ? { starting: matches.starting(service, id), matches: matches.summary(service, id) } : {};
+
   /** Asked every few seconds while a movie's page is open. */
   signedIn('GET', /^\/api\/discover\/movie\/(\d+)\/status$/, async ({ res, params }, user) => {
     if (!radarrConfigured(config)) throw new HttpError(400, 'Radarr is not set up. Ask an administrator.');
     const tmdbId = Number(params[0]);
-    const row = db.prepare('SELECT user_id FROM radarr_requests WHERE tmdb_id = ?').get(tmdbId) as
-      | { user_id: number | null }
+    const row = db.prepare('SELECT done_at FROM radarr_requests WHERE tmdb_id = ?').get(tmdbId) as
+      | { done_at: number | null }
       | undefined;
     let itemId = libraryCopy(tmdbId);
     let progress: Progress | null = null;
@@ -427,6 +472,9 @@ export async function createApp(
       } catch (error) {
         problem = error instanceof HttpError ? error.message : 'Radarr cannot be reached.';
       }
+      // Radarr has it but does not look for it, for example after its file was deleted: it can be asked for.
+      if (progress?.idle && (!row || row.done_at) && !matches.starting('radarr', tmdbId)) progress = null;
+      if (progress?.state === 'searching') matches.opened('radarr', tmdbId);
       if (progress?.state === 'downloaded') {
         itemId = libraryCopy(tmdbId, progress.file);
         // Read it into the library now instead of waiting for the next look.
@@ -439,8 +487,9 @@ export async function createApp(
       progress: progress && {
         state: progress.state, percent: progress.percent, timeLeft: progress.timeLeft,
         message: progress.message, folder: progress.folder,
+        ...lookedFor('radarr', tmdbId, progress.state),
       },
-      canCancel: Boolean(row && (user.isAdmin || row.user_id === user.id)),
+      canCancel: requestOf(user, 'radarr', tmdbId).canCancel,
     });
   });
 
@@ -506,7 +555,9 @@ export async function createApp(
         poster: r.poster?.startsWith('/api/') ? r.poster : proxiedPoster(r.poster ?? undefined),
         requestedAt: r.requested_at, language: r.language,
         by: r.asked_by, itemId: r.item_id,
-        progress: r.item_id ? { state: 'ready' } : r.done_at ? { state: 'done' } : (progress.get(r.tmdb_id) ?? (problem ? null : { state: 'removed' })),
+        progress: r.item_id ? { state: 'ready' } : r.done_at ? { state: 'done' } : progress.has(r.tmdb_id)
+          ? { ...progress.get(r.tmdb_id), ...lookedFor('radarr', r.tmdb_id, progress.get(r.tmdb_id)?.state) }
+          : problem ? null : { state: 'removed' },
         // Downloaded, but not found by the scans: it may be in a folder that is not a library here.
         warning:
           !r.item_id && !r.done_at && progress.get(r.tmdb_id)?.state === 'downloaded'
@@ -525,15 +576,21 @@ export async function createApp(
     if (!user.isAdmin && row.user_id !== user.id) throw new HttpError(403, 'Only the person who asked can change a request.');
     return row;
   };
+  /** The same, but an administrator may also act on a movie that was added in Radarr itself. */
+  const asked = (user: User, id: number) =>
+    user.isAdmin && !db.prepare('SELECT 1 FROM radarr_requests WHERE tmdb_id = ?').get(id) ? null : ownRequest(user, String(id));
   const inLibrary = (tmdbId: number) =>
     Boolean(db.prepare("SELECT 1 FROM items WHERE kind = 'movie' AND tmdb_id = ?").get(tmdbId));
 
   signedIn('DELETE', /^\/api\/radarr\/requests\/(\d+)$/, async ({ res, params }, user) => {
-    const row = ownRequest(user, params[0]);
-    if (inLibrary(row.tmdb_id)) throw new HttpError(400, 'That movie is already in the library.');
-    await radarr.remove(row.tmdb_id);
-    activity.log(user.id, 'cancel', row.title);
-    db.prepare('DELETE FROM radarr_requests WHERE tmdb_id = ?').run(row.tmdb_id);
+    const id = Number(params[0]);
+    const row = asked(user, id);
+    if (inLibrary(id)) throw new HttpError(400, 'That movie is already in the library.');
+    const title = await radarr.cancel(id, !row);
+    if (!row && title === null) throw new HttpError(404, 'That request no longer exists.');
+    activity.log(user.id, 'cancel', row?.title ?? title ?? '');
+    db.prepare('DELETE FROM radarr_requests WHERE tmdb_id = ?').run(id);
+    matches.forget('radarr', id);
     sendJson(res, 200, { ok: true });
   });
 
@@ -543,6 +600,7 @@ export async function createApp(
     if (!searches.allow(`radarr-add|${user.id}`)) throw new HttpError(429, 'Too many requests. Try again in a few minutes.');
     await radarr.add(row.tmdb_id, row.language && row.language in config.radarrLanguages ? row.language : undefined);
     db.prepare('UPDATE radarr_requests SET done_at = NULL, last_search = ? WHERE tmdb_id = ?').run(Date.now(), row.tmdb_id);
+    matches.forget('radarr', row.tmdb_id);
     void watchRadarr();
     sendJson(res, 200, { ok: true });
   });
@@ -567,13 +625,13 @@ export async function createApp(
     activity.log(user.id, 'request', String(title ?? '').slice(0, 200) || `#${tmdbId}`);
     // Asking for a movie again, for example after deleting it, starts a new request.
     db.prepare('UPDATE radarr_requests SET done_at = NULL, last_search = ? WHERE tmdb_id = ?').run(Date.now(), tmdbId as number);
+    matches.forget('radarr', tmdbId as number);
     void watchRadarr();
     sendJson(res, 200, { ok: true });
   });
 
   // ---- Sonarr: request a series, and its episodes appear in the library as they download ----
 
-  const sonarr = new Sonarr(config, options.fetch);
   let seenEpisodes = -1;
   const watchSonarr = async () => {
     if (!sonarrConfigured(config)) return;
@@ -614,7 +672,9 @@ export async function createApp(
     if (!text) return sendJson(res, 200, { enabled: true, languages, series: [] });
     // Counted apart from Radarr's, as one search asks both.
     if (!searches.allow(`sonarr|${user.id}`)) throw new HttpError(429, 'Too many searches. Try again in a few minutes.');
-    const series = (await sonarr.lookup(text)).map((s) => ({ ...s, inLibrary: libraryShow(s) !== null }));
+    const series = (await sonarr.lookup(text)).map((s) => ({
+      ...s, inLibrary: libraryShow(s) !== null, request: s.requested ? requestOf(user, 'sonarr', s.tvdbId) : null,
+    }));
     sendJson(res, 200, { enabled: true, languages, series });
   });
 
@@ -682,7 +742,7 @@ export async function createApp(
           title: r.title.replace(/\s*\((\d{4})\)$/, (all, y: string) => (Number(y) === r.year ? '' : all)) || r.title,
           requestedAt: r.requested_at, language: r.language, by: r.asked_by, itemId,
           progress: now
-            ? { state, percent: now.percent, timeLeft: now.timeLeft, message: now.message, have: now.have, total: now.total }
+            ? { state, percent: now.percent, timeLeft: now.timeLeft, message: now.message, have: now.have, total: now.total, ...lookedFor('sonarr', r.tvdb_id, state) }
             : problem ? null : { state: 'removed' },
           warning:
             now?.folder && isInside(now.folder, libraries.movies)
@@ -710,6 +770,7 @@ export async function createApp(
     await sonarr.remove(row.tvdb_id);
     activity.log(user.id, 'cancel', row.title);
     db.prepare('DELETE FROM sonarr_requests WHERE tvdb_id = ?').run(row.tvdb_id);
+    matches.forget('sonarr', row.tvdb_id);
     sendJson(res, 200, { ok: true });
   });
 
@@ -718,6 +779,7 @@ export async function createApp(
     const row = ownSeries(user, params[0]);
     if (!searches.allow(`sonarr-add|${user.id}`)) throw new HttpError(429, 'Too many requests. Try again in a few minutes.');
     await sonarr.add(row.tvdb_id, row.language && row.language in config.sonarrLanguages ? row.language : undefined, libraryFolders());
+    matches.forget('sonarr', row.tvdb_id);
     void watchSonarr();
     sendJson(res, 200, { ok: true });
   });
@@ -743,7 +805,42 @@ export async function createApp(
       wanted ?? null, user.id, Date.now(),
     );
     activity.log(user.id, 'request', series.title);
+    matches.forget('sonarr', series.tvdbId);
     void watchSonarr();
+    sendJson(res, 200, { ok: true, id: series.tvdbId });
+  });
+
+  // ---- Choosing something else when there is no exact match ----
+
+  const matchTarget = (user: User, params: (string | undefined)[], season: unknown) => {
+    const service = params[0] as Service;
+    const id = Number(params[1]);
+    if (service === 'radarr') {
+      asked(user, id);
+      return { service, id, season: null };
+    }
+    ownSeries(user, params[1]);
+    const number = season === null || season === undefined || season === '' ? null : Number(season);
+    if (number !== null && (!Number.isInteger(number) || number < 0)) throw new HttpError(400, 'Choose a season.');
+    return { service, id, season: number };
+  };
+
+  /** What can be downloaded for a request. A series without a season answers with the seasons that miss episodes. */
+  signedIn('GET', /^\/api\/(radarr|sonarr)\/requests\/(\d+)\/matches$/, async ({ res, params, url }, user) => {
+    const { service, id, season } = matchTarget(user, params, url.searchParams.get('season'));
+    if (service === 'sonarr' && season === null) return sendJson(res, 200, { seasons: await matches.seasons(id), matches: [] });
+    if (!searches.allow(`matches|${user.id}`)) throw new HttpError(429, 'Too many searches. Try again in a few minutes.');
+    const found = await matches.list(service, id, season);
+    sendJson(res, 200, {
+      matches: found.map(({ guid: _guid, indexerId: _indexer, adminOnly, ...m }) => ({ ...m, blocked: adminOnly && !user.isAdmin })),
+    });
+  });
+
+  signedIn('POST', /^\/api\/(radarr|sonarr)\/requests\/(\d+)\/matches$/, async ({ req, res, params }, user) => {
+    const body = await readJson(req);
+    const { service, id, season } = matchTarget(user, params, body.season);
+    if (typeof body.key !== 'string') throw new HttpError(400, 'Choose a download.');
+    await matches.choose(service, id, season, body.key, user.isAdmin);
     sendJson(res, 200, { ok: true });
   });
 
@@ -751,7 +848,7 @@ export async function createApp(
 
   const languages = new OtherLanguages(
     db, scanner, discover,
-    () => ({ radarr: radarrConfigured(config) ? radarr : null, sonarr: sonarrConfigured(config) ? sonarr : null }),
+    services,
     libraryFolders,
   );
   let languageTimer: NodeJS.Timeout | undefined;
@@ -1376,6 +1473,8 @@ export async function createApp(
     setupCode,
     /** Looks once whether languages that were asked for have arrived. */
     followLanguages: watchLanguages,
+    /** Looks once for what else there is for requests without a download. */
+    lookForMatches: watchMatches,
     /** Scans the libraries now and then at the configured interval. */
     start() {
       started = true;
@@ -1389,12 +1488,15 @@ export async function createApp(
       sonarrTimer.unref();
       languageTimer = setInterval(() => void watchLanguages(), 30_000);
       languageTimer.unref();
+      matchTimer = setInterval(() => void watchMatches(), 30_000);
+      matchTimer.unref();
     },
     async close() {
       clearInterval(scanTimer);
       clearInterval(radarrTimer);
       clearInterval(sonarrTimer);
       clearInterval(languageTimer);
+      clearInterval(matchTimer);
       await transcoder.close();
       await downloads.close();
       await previews.close();

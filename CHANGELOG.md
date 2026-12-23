@@ -3,6 +3,12 @@
 ## Unreleased
 
 Added
+- A request can be cancelled in Discover, on the movie's page or under its poster. Cancelling also
+  removes the unfinished download from the download program, and administrators can cancel movies
+  that were added in Radarr itself
+- When Radarr or Sonarr finds no exact match, Requests and Discover say how many other versions there
+  are, or 0 matches. **Show available versions** lists them with language, quality, size and what is
+  different, to choose one from
 - Other languages for a title you have: **Check other languages** on the page of a movie or a season
   asks Radarr or Sonarr what there is, and downloads the one you choose next to the file you have.
   The player's audio button lists the languages of both files, in every app, and switching keeps

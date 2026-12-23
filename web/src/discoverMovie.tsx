@@ -7,6 +7,7 @@ import { languageName } from './format.ts';
 import { navigate, useApi } from './hooks.ts';
 import { t } from './i18n.ts';
 import { TitleHeading, TrailerButton } from './media.tsx';
+import { AvailableVersions, searchingText } from './matches.tsx';
 import { ConfirmButton } from './ui.tsx';
 
 const EVERY = 4000;
@@ -63,8 +64,10 @@ export function DiscoverMoviePage({ tmdbId }: { tmdbId: string }) {
       .then(reloadStatus, (e: Error) => setProblem(e.message))
       .finally(() => setAsking(false));
   };
-  const cancel = () =>
+  const cancel = () => {
+    setProblem('');
     api(`/radarr/requests/${data.tmdbId}`, { method: 'DELETE' }).then(reloadStatus, (e: Error) => setProblem(e.message));
+  };
 
   const describe = (): string => {
     switch (progress?.state) {
@@ -73,7 +76,7 @@ export function DiscoverMoviePage({ tmdbId }: { tmdbId: string }) {
       case 'importing': return t('Download finished. Radarr is moving it into place…');
       case 'downloaded': return t('Downloaded, adding to your library…');
       case 'problem': return `${t('Problem')}: ${progress.message ?? ''}`;
-      default: return t('Found. Looking for a download…');
+      default: return searchingText(progress ?? {});
     }
   };
 
@@ -126,7 +129,7 @@ export function DiscoverMoviePage({ tmdbId }: { tmdbId: string }) {
             </>
           ) : (
             <>
-              {progress.state === 'problem' && (
+              {(progress.state === 'problem' || (progress.matches?.count === 0 && status.data.canCancel)) && (
                 <button className="button primary" disabled={asking} onClick={download}>
                   {t('Request again')}
                 </button>
@@ -143,6 +146,9 @@ export function DiscoverMoviePage({ tmdbId }: { tmdbId: string }) {
           )}
           <TrailerButton card={card} />
         </div>
+        {!itemId && status.data?.canCancel && progress?.state === 'searching' && !progress.starting && (
+          <AvailableVersions service="radarr" id={data.tmdbId} summary={progress.matches} onChosen={reloadStatus} />
+        )}
         {(problem || status.data?.problem) && <p className="error">{problem || status.data?.problem}</p>}
         {status.error && <p className="error">{status.error}</p>}
         {data.cast.length > 0 && (

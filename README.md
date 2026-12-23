@@ -528,7 +528,20 @@ your libraries.
 People then search or open **Discover**, where each film shows its genres. Choosing a poster or
 title opens the film's page: **Download** (with a language) asks Radarr for it, the button
 gives way to the progress, and **Play** appears as soon as the file is in the library.
-Everything asked for is also under **Requests**, where a request can be cancelled or repeated. The App Store, Google Play and
+Everything asked for is also under **Requests**, where a request can be cancelled or repeated. It can
+be cancelled in Discover too, on the film's page or under its poster. Cancelling also removes the
+unfinished download from your download program. Administrators can cancel films that were added in
+Radarr itself.
+
+**When there is no exact match.** If Radarr or Sonarr has not started a download after a minute, the
+server looks at what your indexers do have. Requests and Discover then say how many other versions
+there are, or **0 matches**. **Show available versions** lists each one with its language, quality,
+size and what is different from the request, and **Download** fetches it. Files over the size limit
+can only be chosen by an administrator. For a series this goes season by season. The server looks
+again once a day for films and every three days for series. Each look is one more search at your
+indexers, which matters if they limit how many you may do.
+
+The App Store, Google Play and
 standard APK and LG builds leave this out; use a browser or a Radarr build. Request only
 films you have the right to obtain.
 

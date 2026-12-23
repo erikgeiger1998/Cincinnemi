@@ -281,7 +281,7 @@ export class Discover {
       tv: ids("SELECT tmdb_id AS id FROM items WHERE kind = 'show' AND tmdb_id IS NOT NULL"),
     };
     const asked = {
-      movie: ids('SELECT tmdb_id AS id FROM radarr_requests'),
+      movie: ids('SELECT tmdb_id AS id FROM radarr_requests WHERE done_at IS NULL'),
       tv: ids('SELECT tmdb_id AS id FROM sonarr_requests WHERE tmdb_id IS NOT NULL'),
     };
     return entries

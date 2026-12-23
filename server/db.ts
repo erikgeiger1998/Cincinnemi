@@ -271,6 +271,18 @@ export const MIGRATIONS = [
     moved TEXT NOT NULL
   );
   `,
+  `
+  -- What the indexers have for a request that could not be filled exactly: [{ season, count, exact }].
+  -- id is the TMDB number for Radarr and TheTVDB's for Sonarr. complete: every season was looked at.
+  CREATE TABLE request_matches (
+    service TEXT NOT NULL,
+    id INTEGER NOT NULL,
+    found TEXT NOT NULL,
+    complete INTEGER NOT NULL,
+    checked_at INTEGER NOT NULL,
+    PRIMARY KEY (service, id)
+  );
+  `,
 ];
 
 export function openDatabase(dataDir: string): Db {

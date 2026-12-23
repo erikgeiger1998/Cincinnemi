@@ -6,6 +6,7 @@ import { navigate, useApi } from './hooks.ts';
 import { language, t } from './i18n.ts';
 import { OtherLanguages } from './languages.tsx';
 import { MatchForm } from './match.tsx';
+import { AvailableVersions, searchingText } from './matches.tsx';
 import { ConfirmButton } from './ui.tsx';
 import { DownloadButton, TitleHeading, TrailerButton } from './media.tsx';
 import { useBackdropPreview } from './preview.tsx';
@@ -323,7 +324,7 @@ export function RequestsPage() {
       case 'problem': return `${t('Problem')}: ${p.message ?? ''}`;
       case 'done': return t('Downloaded earlier. Request it again to get it back.');
       case 'removed': return sonarr ? t('No longer in Sonarr') : t('No longer in Radarr');
-      default: return t('Found. Looking for a download…');
+      default: return searchingText(p);
     }
   };
   const link = (r: AnyRequest) =>
@@ -366,6 +367,9 @@ export function RequestsPage() {
                       )}
                       <ConfirmButton label={t('Cancel request')} confirm={t('Cancel it?')} onConfirm={() => act(r, 'DELETE')} />
                     </span>
+                  )}
+                  {r.progress?.state === 'searching' && !r.progress.starting && (
+                    <AvailableVersions service={r.service} id={idOf(r)} summary={r.progress.matches} onChosen={reload} />
                   )}
                   {notice && notice.key === key && <small role="alert">{notice.text}</small>}
                 </div>
@@ -429,7 +433,9 @@ function RequestGrid({
   languages: string[];
   seriesLanguages?: string[];
 }) {
-  const [asked, setAsked] = useState<Record<string, 'busy' | 'done' | string>>({});
+  const [asked, setAsked] = useState<Record<string, 'busy' | 'done' | 'cancelled' | string>>({});
+  /** The number of a request made here: a series found by browsing gets it from Sonarr. */
+  const [made, setMade] = useState<Record<string, number>>({});
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const items = [...(movies ?? []), ...(series ?? []).map((s) => ({ ...s, series: true }))].map((m) => {
     const isSeries = Boolean(m.series) || 'tvdbId' in m;
@@ -447,15 +453,30 @@ function RequestGrid({
   });
   const request = (item: (typeof items)[number]) => {
     setAsked((now) => ({ ...now, [item.key]: 'busy' }));
-    api(item.path, { body: { ...item.body, language: chosen[item.key] ?? item.languages[0] ?? '' } }).then(
-      () => setAsked((now) => ({ ...now, [item.key]: 'done' })),
+    api<{ id?: number }>(item.path, { body: { ...item.body, language: chosen[item.key] ?? item.languages[0] ?? '' } }).then(
+      (answer) => {
+        setMade((now) => ({ ...now, [item.key]: answer.id ?? item.id }));
+        setAsked((now) => ({ ...now, [item.key]: 'done' }));
+      },
       (e: Error) => setAsked((now) => ({ ...now, [item.key]: e.message })),
+    );
+  };
+  const [failed, setFailed] = useState<Record<string, string>>({});
+  const cancel = (item: (typeof items)[number], id: number) => {
+    setFailed((now) => ({ ...now, [item.key]: '' }));
+    api(`/${item.series ? 'sonarr' : 'radarr'}/requests/${id}`, { method: 'DELETE' }).then(
+      () => setAsked((now) => ({ ...now, [item.key]: 'cancelled' })),
+      (e: Error) => setFailed((now) => ({ ...now, [item.key]: e.message })),
     );
   };
   return (
     <div className="grid">
       {items.map((item) => {
-        const state = item.requested ? 'done' : asked[item.key];
+        // What was done here counts for more than what the list said when it was loaded.
+        const state = asked[item.key] ?? (item.requested ? 'done' : undefined);
+        const known = made[item.key] === undefined ? item.request : null;
+        const cancelId = made[item.key] ?? (item.request?.canCancel ? item.request.id : undefined);
+        const matches = known?.matches && !known.matches.exact ? known.matches : null;
         const locked = state === 'busy' || state === 'done';
         const face = (
           <>
@@ -494,18 +515,28 @@ function RequestGrid({
                 </select>
               )}
               {locked ? (
-                <small role="status">
-                  {state === 'busy'
-                    ? t('Requesting…')
-                    : t(item.downloaded ? 'Downloaded, adding soon' : 'Requested. It will appear in your library when downloaded.')}{' '}
-                  {state !== 'busy' && <Link to="/requests">{t('See progress')}</Link>}
-                </small>
+                <>
+                  <small role="status">
+                    {state === 'busy'
+                      ? t('Requesting…')
+                      : matches ? searchingText({ matches }) : t(item.downloaded ? 'Downloaded, adding soon' : 'Requested. It will appear in your library when downloaded.')}{' '}
+                    {state !== 'busy' && (
+                      <Link to={matches?.count && item.page ? item.page : '/requests'}>
+                        {matches?.count ? t('Show available versions') : t('See progress')}
+                      </Link>
+                    )}
+                  </small>
+                  {state === 'done' && cancelId !== undefined && !item.downloaded && (
+                    <ConfirmButton label={t('Cancel request')} confirm={t('Cancel it?')} onConfirm={() => cancel(item, cancelId)} />
+                  )}
+                  {failed[item.key] && <small role="alert">{failed[item.key]}</small>}
+                </>
               ) : (
                 <>
                   <button className="button" onClick={() => request(item)}>
                     {item.series ? t('Fetch this series') : t('Fetch this movie')}
                   </button>
-                  {state && <small role="alert">{state}</small>}
+                  {state === 'cancelled' ? <small role="status">{t('Request cancelled')}</small> : state && <small role="alert">{state}</small>}
                 </>
               )}
             </div>

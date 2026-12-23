@@ -78,6 +78,34 @@ export interface ServerSettings {
   hardware: { available: boolean; message: string };
 }
 
+/** What the last look found for a request without a download. Null while that is not known. */
+export interface MatchSummary {
+  count: number;
+  /** Some are exactly what was asked for. */
+  exact: boolean;
+  seasons: { season: number; count: number }[] | null;
+}
+
+export interface Match {
+  key: string;
+  title: string;
+  quality: string | null;
+  bytes: number;
+  languages: string[];
+  seeders: number | null;
+  reasons: { kind: 'language' | 'quality' | 'large' | 'small' | 'sources' | 'unreleased' | 'other'; text: string }[];
+  /** Null for a movie or a whole season. */
+  episodes: number[] | null;
+  blocked: boolean;
+}
+
+/** For a title that was asked for: its number in Radarr or Sonarr, and what this person can do about it. */
+export interface RequestState {
+  id: number;
+  canCancel: boolean;
+  matches: MatchSummary | null;
+}
+
 export interface RadarrMovie {
   tmdbId: number;
   title: string;
@@ -88,6 +116,7 @@ export interface RadarrMovie {
   requested: boolean;
   downloaded: boolean;
   inLibrary: boolean;
+  request?: RequestState | null;
 }
 
 /** One title from Discover: a movie, or a TV show when `series` is set. */
@@ -105,6 +134,7 @@ export interface SonarrSeries {
   requested: boolean;
   downloaded: boolean;
   inLibrary: boolean;
+  request?: RequestState | null;
 }
 
 export interface SonarrRequest {
@@ -123,6 +153,9 @@ export interface SonarrRequest {
     percent?: number;
     timeLeft?: string;
     message?: string;
+    /** A download was chosen a moment ago. */
+    starting?: boolean;
+    matches?: MatchSummary | null;
     have?: number;
     total?: number;
   } | null;
@@ -154,6 +187,9 @@ export interface MovieStatus {
     percent?: number;
     timeLeft?: string;
     message?: string;
+    /** A download was chosen a moment ago. */
+    starting?: boolean;
+    matches?: MatchSummary | null;
     folder?: string;
   } | null;
   canCancel: boolean;
@@ -175,6 +211,9 @@ export interface RadarrRequest {
     percent?: number;
     timeLeft?: string;
     message?: string;
+    /** A download was chosen a moment ago. */
+    starting?: boolean;
+    matches?: MatchSummary | null;
   } | null;
 }
 
