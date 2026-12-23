@@ -1,8 +1,8 @@
 /** What only the administrator sees: disk space, deleting movies, and what people are doing. */
 import { useEffect, useState } from 'react';
-import { api, type ActivityReport, type Deletion, type StorageReport, type StoredShow } from './api.ts';
+import { api, type ActivityReport, type Deletion, type StorageReport, type StoredFile, type StoredShow } from './api.ts';
 import { Art, Link, Spinner } from './components.tsx';
-import { clock, size } from './format.ts';
+import { clock, languageName, size } from './format.ts';
 import { useApi } from './hooks.ts';
 import { language, t } from './i18n.ts';
 import { Modal } from './media.tsx';
@@ -16,7 +16,22 @@ const when = (at: number) =>
 
 type Movie = StorageReport['movies'][number];
 /** A movie waiting to be deleted, with what that would remove once the server has said. */
-type Doomed = { movie: Movie; plan?: Deletion; problem?: string };
+type Doomed = {
+  movie: Movie;
+  plan?: Deletion;
+  problem?: string;
+  /** Of a movie in several languages: the files to keep. */
+  keep?: number[];
+};
+
+const spokenIn = (file: StoredFile) => file.languages.map(languageName).join(', ') || t('Unknown language');
+/** The hidden folder a version in another language is in, spelled out, as file browsers do not show it. */
+const Hidden = ({ file }: { file: StoredFile }) =>
+  file.hidden ? (
+    <>
+      {t('Hidden folder')}: <code>{file.hidden}</code>
+    </>
+  ) : null;
 
 const named = (movie: Movie) => (movie.year ? `${movie.title} (${movie.year})` : movie.title);
 
@@ -148,6 +163,8 @@ interface Pick {
   label: string;
   ids: number[];
   bytes: number;
+  /** Files in other languages that go too, by the hidden folder they are in. */
+  hidden: { folder: string; count: number; bytes: number }[];
 }
 
 /** A checkbox that can be half chosen. */
@@ -203,8 +220,17 @@ function TvStorage({ shows, reload }: { shows: StoredShow[]; reload: () => void 
   const describe = (ids: number[]): Pick[] =>
     shows.flatMap((show) =>
       show.seasons.flatMap((s) => {
-        const mine = s.episodes.filter((e) => ids.includes(e.id)).map((e) => e.id);
-        return mine.length ? [{ label: `${show.title} · ${season(s.season)}`, ids: mine, bytes: total(mine) }] : [];
+        const episodes = s.episodes.filter((e) => ids.includes(e.id));
+        const mine = episodes.map((e) => e.id);
+        const hidden = new Map<string, Pick['hidden'][number]>();
+        for (const file of episodes.flatMap((e) => e.files)) {
+          if (!file.hidden) continue;
+          const entry = hidden.get(file.hidden) ?? { folder: file.hidden, count: 0, bytes: 0 };
+          hidden.set(file.hidden, { ...entry, count: entry.count + 1, bytes: entry.bytes + file.bytes });
+        }
+        return mine.length
+          ? [{ label: `${show.title} · ${season(s.season)}`, ids: mine, bytes: total(mine), hidden: [...hidden.values()] }]
+          : [];
       }),
     );
   const remove = () => {
@@ -352,6 +378,11 @@ function TvStorage({ shows, reload }: { shows: StoredShow[]; reload: () => void 
                   <small>
                     {t('{count} episodes', { count: p.ids.length })} · {size(p.bytes)}
                   </small>
+                  {p.hidden.map((h) => (
+                    <small key={h.folder}>
+                      {t('Hidden folder')}: <code>{h.folder}</code> · {t('{count} files', { count: h.count })} · {size(h.bytes)}
+                    </small>
+                  ))}
                 </li>
               ))}
             </ul>
@@ -423,18 +454,34 @@ export function StorageSettings() {
     setDoomed((now) => (now?.[0]?.movie.id === list[0]?.id ? planned : now));
   };
 
-  const ready = doomed?.filter((entry) => entry.plan?.writable) ?? [];
+  const going = ({ plan, keep }: Doomed) => plan!.versions.filter((file) => !keep?.includes(file.version));
+  const ready = doomed?.filter((entry) => entry.plan?.writable && going(entry).length > 0) ?? [];
+  // Subtitles and artwork are only counted when the whole movie goes.
+  const freed = (entry: Doomed) =>
+    entry.keep?.length ? going(entry).reduce((sum, file) => sum + file.bytes, 0) : entry.plan!.bytes;
+  const keepFile = (movie: Movie, version: number, keep: boolean) =>
+    setDoomed((now) =>
+      now?.map((entry) =>
+        entry.movie.id === movie.id
+          ? { ...entry, keep: [...(entry.keep ?? []).filter((v) => v !== version), ...(keep ? [version] : [])] }
+          : entry,
+      ) ?? null,
+    );
   const checking = doomed?.some((entry) => !entry.plan && !entry.problem) ?? false;
 
   const remove = async () => {
     const failures: string[] = [];
     const warnings = new Set<string>();
     const gone: number[] = [];
-    for (const [index, { movie }] of ready.entries()) {
+    let partly = 0;
+    for (const [index, entry] of ready.entries()) {
+      const { movie } = entry;
+      const some = entry.keep?.length ? `?files=${going(entry).map((file) => file.version).join(',')}` : '';
       setDone(index);
       try {
-        const { warning } = await api<{ warning: string | null }>(`/storage/movies/${movie.id}`, { method: 'DELETE' });
+        const { warning } = await api<{ warning: string | null }>(`/storage/movies/${movie.id}${some}`, { method: 'DELETE' });
         gone.push(movie.id);
+        if (some) partly += 1;
         if (warning) warnings.add(t(warning));
       } catch (e) {
         failures.push(`${named(movie)}: ${(e as Error).message}`);
@@ -445,7 +492,11 @@ export function StorageSettings() {
     setDoomed(null);
     const problems = [...failures, ...warnings];
     setMessage({
-      text: [t('Movies deleted: {count}', { count: gone.length }), ...problems].join(' · '),
+      text: [
+        ...(gone.length > partly || !partly ? [t('Movies deleted: {count}', { count: gone.length - partly })] : []),
+        ...(partly ? [t('Movies that lost a language: {count}', { count: partly })] : []),
+        ...problems,
+      ].join(' · '),
       failed: problems.length > 0,
     });
     reload();
@@ -542,8 +593,19 @@ export function StorageSettings() {
                 <span>
                   <strong>{named(movie)}</strong>
                   <small>
-                    {size(movie.bytes ?? 0)} · <code>{place(movie.path)}</code>
+                    {size(movie.bytes ?? 0)}
+                    {movie.files.length === 0 && (
+                      <>
+                        {' '}
+                        · <code>{place(movie.path)}</code>
+                      </>
+                    )}
                   </small>
+                  {movie.files.map((file) => (
+                    <small key={file.version}>
+                      {spokenIn(file)} · {size(file.bytes)} · <code>{place(file.path)}</code>
+                    </small>
+                  ))}
                 </span>
               </label>
               <button type="button" className="button small" onClick={() => ask([movie])}>
@@ -566,14 +628,35 @@ export function StorageSettings() {
               <>
                 <p>
                   {t('These will be deleted from the disk ({size}). This cannot be undone.', {
-                    size: size(ready.reduce((sum, entry) => sum + entry.plan!.bytes, 0)),
+                    size: size(ready.reduce((sum, entry) => sum + freed(entry), 0)),
                   })}
                 </p>
                 <ul>
-                  {doomed.map(({ movie, plan, problem }) => (
+                  {doomed.map(({ movie, plan, problem, keep }) => (
                     <li key={movie.id}>
                       <strong>{named(movie)}</strong>
-                      {plan && (
+                      {plan && plan.versions.length > 1 && (
+                        <>
+                          <small>{t('This movie is here in several files. Untick the ones to keep.')}</small>
+                          {plan.versions.map((file) => (
+                            <label key={file.version} className="version">
+                              <input
+                                type="checkbox"
+                                disabled={done !== null}
+                                checked={!keep?.includes(file.version)}
+                                onChange={(e) => keepFile(movie, file.version, !e.target.checked)}
+                              />
+                              <span>
+                                {spokenIn(file)} · {size(file.bytes)}
+                                <small>
+                                  {file.hidden ? <Hidden file={file} /> : <code>{place(file.path)}</code>}
+                                </small>
+                              </span>
+                            </label>
+                          ))}
+                        </>
+                      )}
+                      {plan && !keep?.length && (
                         <small>
                           {plan.folder ? (
                             <>

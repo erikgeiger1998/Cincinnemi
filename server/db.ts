@@ -237,6 +237,40 @@ export const MIGRATIONS = [
   UPDATE radarr_requests SET done_at = requested_at
     WHERE EXISTS (SELECT 1 FROM items WHERE kind = 'movie' AND tmdb_id = radarr_requests.tmdb_id);
   `,
+  `
+  -- Further files of a movie or episode, in other languages. The item itself describes the first one.
+  CREATE TABLE versions (
+    id INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    path TEXT NOT NULL UNIQUE,
+    duration REAL,
+    container TEXT,
+    video_codec TEXT,
+    pixel_format TEXT,
+    width INTEGER,
+    height INTEGER,
+    audio TEXT,
+    subtitles TEXT,
+    signature TEXT,
+    chapters TEXT,
+    hdr INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX versions_item ON versions(item_id);
+  -- Languages someone asked for, for a movie or one season of a show already in the library.
+  CREATE TABLE language_requests (
+    id INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+    season INTEGER,
+    language TEXT NOT NULL,
+    user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    requested_at INTEGER NOT NULL,
+    done_at INTEGER,
+    -- The movie or episodes that should get the language, each with the files it had: [{ id, had }].
+    wanted TEXT NOT NULL,
+    -- Files that were set aside for it: [{ from, to }].
+    moved TEXT NOT NULL
+  );
+  `,
 ];
 
 export function openDatabase(dataDir: string): Db {

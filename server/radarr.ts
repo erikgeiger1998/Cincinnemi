@@ -1,6 +1,7 @@
 import type { Config } from './config.ts';
 import type { MovieDetails } from './discover.ts';
 import { HttpError } from './http.ts';
+import { SEARCH_TIMEOUT_MS, untilTrue, type Release } from './releases.ts';
 
 export interface RadarrMovie {
   tmdbId: number;
@@ -32,7 +33,8 @@ interface RadarrApiMovie {
   youTubeTrailerId?: string;
 }
 
-interface QueueRecord {
+export interface QueueRecord {
+  id?: number;
   movieId?: number;
   size?: number;
   sizeleft?: number;
@@ -76,7 +78,7 @@ export class Radarr {
     this.#request = request;
   }
 
-  async #call<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  async #call<T>(path: string, init: { method?: string; body?: unknown; timeout?: number } = {}): Promise<T> {
     if (!radarrConfigured(this.#config)) throw new HttpError(400, 'Radarr is not set up. Ask an administrator.');
     const base = this.#config.radarrUrl.replace(/\/+$/, '');
     let response: Response;
@@ -88,7 +90,7 @@ export class Radarr {
           ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
         },
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(init.timeout ?? 15_000),
       });
     } catch {
       throw new HttpError(502, 'Radarr cannot be reached.');
@@ -156,6 +158,11 @@ export class Radarr {
       await this.#call('/command', { method: 'POST', body: { name: 'MoviesSearch', movieIds: [movie.id] } });
       return;
     }
+    await this.#create(movie, language, true);
+  }
+
+  /** Adds a movie Radarr does not have yet, and either looks for a download or leaves it at that. */
+  async #create(movie: RadarrApiMovie, language: string | undefined, search: boolean): Promise<RadarrApiMovie | null> {
     const { profiles, folders } = await this.options();
     const rootFolderPath = this.#config.radarrRootFolder || folders[0]?.path;
     const qualityProfileId =
@@ -163,13 +170,77 @@ export class Radarr {
     if (!rootFolderPath || qualityProfileId === undefined) {
       throw new HttpError(502, 'Radarr has no root folder or quality profile set up.');
     }
-    await this.#call('/movie', {
+    return this.#call<RadarrApiMovie | null>('/movie', {
       method: 'POST',
       body: {
-        ...movie, rootFolderPath, qualityProfileId, monitored: true,
+        ...movie, rootFolderPath, qualityProfileId, monitored: search,
         minimumAvailability: this.#config.radarrAvailability,
-        addOptions: { searchForMovie: true } },
+        addOptions: { searchForMovie: search } },
     });
+  }
+
+  // ---- Another language for a movie that is in the library ----
+
+  /** Radarr's number for a movie, adding it (without looking for a download) when Radarr does not know it. */
+  async ensure(tmdbId: number, language?: string): Promise<number> {
+    // Its own list first: a lookup asks a server on the internet.
+    const own = await this.#call<RadarrApiMovie[]>(`/movie?tmdbId=${tmdbId}`);
+    const known = (Array.isArray(own) ? own : []).find((m) => m.tmdbId === tmdbId)?.id;
+    if (known) return known;
+    const found = await this.#call<RadarrApiMovie[]>(`/movie/lookup?term=${encodeURIComponent(`tmdb:${tmdbId}`)}`);
+    const movie = (Array.isArray(found) ? found : []).find((m) => m.tmdbId === tmdbId);
+    if (!movie) throw new HttpError(404, 'Radarr does not know that movie.');
+    const id = movie.id || (await this.#create(movie, language, false))?.id;
+    if (!id) throw new HttpError(502, 'Radarr did not add the movie.');
+    return id;
+  }
+
+  /** Everything Radarr's indexers offer for a movie now. This asks them all, so it takes a while. */
+  async releases(id: number): Promise<Release[]> {
+    const found = await this.#call<Release[]>(`/release?movieId=${id}`, { timeout: SEARCH_TIMEOUT_MS });
+    return Array.isArray(found) ? found : [];
+  }
+
+  /** Downloads one release from the last search. Radarr remembers a search for half an hour. */
+  async grab(release: Release): Promise<void> {
+    await this.#call('/release', {
+      method: 'POST', body: { guid: release.guid, indexerId: release.indexerId }, timeout: 60_000,
+    });
+  }
+
+  /** The file Radarr has for a movie, as Radarr sees the disk. */
+  async file(id: number): Promise<string | null> {
+    const movie = await this.#call<RadarrApiMovie | null>(`/movie/${id}`);
+    return movie?.hasFile ? (movie.movieFile?.path ?? null) : null;
+  }
+
+  /** Has Radarr look at the disk again, and waits until it has noticed that its file is gone. */
+  async forgetFile(id: number): Promise<boolean> {
+    await this.rescan(id);
+    return untilTrue(async () => !(await this.#call<RadarrApiMovie | null>(`/movie/${id}`))?.hasFile);
+  }
+
+  /** One of a movie's files was deleted: Radarr looks at the disk again, and does not fetch it once more. */
+  async fileDeleted(tmdbId: number): Promise<void> {
+    const id = await this.#idOf(tmdbId);
+    if (!id) return;
+    await this.setMonitored(tmdbId, false);
+    await this.rescan(id);
+  }
+
+  async rescan(id: number): Promise<void> {
+    await this.#call('/command', { method: 'POST', body: { name: 'RescanMovie', movieId: id } });
+  }
+
+  async queueOf(id: number): Promise<QueueRecord[]> {
+    const queue = await this.#call<{ records?: QueueRecord[] }>('/queue?page=1&pageSize=200');
+    return (queue?.records ?? []).filter((record) => record.movieId === id);
+  }
+
+  async cancelDownloads(id: number): Promise<void> {
+    for (const record of await this.queueOf(id)) {
+      if (record.id) await this.#call(`/queue/${record.id}?removeFromClient=true&blocklist=false&skipRedownload=true`, { method: 'DELETE' });
+    }
   }
 
   /** Radarr's own number for a movie it already knows. */

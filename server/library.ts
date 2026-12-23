@@ -41,6 +41,10 @@ export interface ItemRow {
   logo: string | null;
   trailer: string | null;
   hdr: number;
+  tmdb_id: number | null;
+  imdb_id: string | null;
+  /** The audio tracks of the item's other files: a list of lists. */
+  other_audio: string | null;
   collection_id: number | null;
   released: string | null;
 }
@@ -63,6 +67,7 @@ const SELECT = `
     COALESCE(show_text.title, show.title) AS show_title,
     show.poster AS show_poster, show.backdrop AS show_backdrop,
     my_list.added_at AS listed_at, reactions.value AS reaction,
+    (SELECT json_group_array(json(audio)) FROM versions WHERE item_id = items.id) AS other_audio,
     items.added_at > (SELECT MIN(added_at) FROM items) + 86400000 AS later
   FROM items
   CROSS JOIN viewer
@@ -126,7 +131,10 @@ export function toCard(row: ItemRow) {
 }
 
 function spokenLanguages(row: ItemRow): string[] {
-  const codes = audioTracks(row).map((track) => languageKey(track.language)).filter((code) => code && code !== 'und');
+  const others = (JSON.parse(row.other_audio ?? '[]') as (AudioTrack[] | null)[]).flatMap((tracks) => tracks ?? []);
+  const codes = [...audioTracks(row), ...others]
+    .map((track) => languageKey(track.language))
+    .filter((code) => code && code !== 'und');
   return [...new Set(codes)];
 }
 

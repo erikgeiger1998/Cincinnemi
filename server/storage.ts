@@ -7,6 +7,7 @@ import { isInside, listLibraries } from './libraries.ts';
 import { version } from './library.ts';
 import { isExtraFile, isExtraFolder, VIDEO_EXTENSIONS } from './names.ts';
 import { SUBTITLE_EXTENSIONS } from './subtitles.ts';
+import { homeOf, KEPT, removeEmptyKept, storedFiles, type StoredFile } from './versions.ts';
 
 /** Files that only describe a video, and go with it. */
 const COMPANIONS = new Set([...SUBTITLE_EXTENSIONS, '.idx', '.sub', '.sup', '.nfo', '.jpg', '.jpeg', '.png', '.webp', '.txt']);
@@ -18,7 +19,12 @@ const size = async (path: string) => (await stat(path).catch(() => null))?.size 
 /** Space on the disks that hold the libraries, and what each movie takes. */
 export async function storageReport(db: Db) {
   const sizes = new Map(
-    (db.prepare('SELECT root, SUM(CAST(signature AS INTEGER)) AS bytes FROM items WHERE path IS NOT NULL GROUP BY root').all() as
+    (db.prepare(
+      `SELECT root, SUM(bytes) AS bytes FROM (
+         SELECT root, CAST(signature AS INTEGER) AS bytes FROM items WHERE path IS NOT NULL
+         UNION ALL SELECT root, CAST(versions.signature AS INTEGER) FROM versions JOIN items ON items.id = item_id
+       ) GROUP BY root`,
+    ).all() as
       { root: string; bytes: number }[]).map((row) => [row.root, row.bytes]),
   );
   interface Disk {
@@ -45,6 +51,12 @@ export async function storageReport(db: Db) {
     });
     disks.set(key, disk);
   }
+  // Most titles have one file. The others are listed with each of their languages.
+  const several = new Set((db.prepare('SELECT DISTINCT item_id AS id FROM versions').all() as { id: number }[]).map((r) => r.id));
+  const withFiles = <T extends { id: number; bytes: number | null }>(row: T) => {
+    const files = several.has(row.id) ? storedFiles(db, row.id) : [];
+    return { ...row, bytes: files.length ? files.reduce((sum, file) => sum + file.bytes, 0) : row.bytes, files };
+  };
   const movies = db
     .prepare(
       `SELECT id, title, year, path, CAST(signature AS INTEGER) AS bytes, added_at AS addedAt, poster
@@ -68,7 +80,7 @@ export async function storageReport(db: Db) {
       id: number; title: string; year: number | null; poster: string | null;
     }[]
   ).map((show) => {
-    const own = episodes.filter((e) => e.showId === show.id);
+    const own = episodes.filter((e) => e.showId === show.id).map(withFiles);
     const seasons = new Map<number, typeof own>();
     for (const e of own) seasons.set(e.season ?? 0, [...(seasons.get(e.season ?? 0) ?? []), e]);
     return {
@@ -79,17 +91,19 @@ export async function storageReport(db: Db) {
       seasons: [...seasons].map(([season, list]) => ({
         season,
         bytes: list.reduce((sum, e) => sum + (e.bytes ?? 0), 0),
-        episodes: list.map((e) => ({ id: e.id, episode: e.episode ?? 0, title: e.title, bytes: e.bytes ?? 0, path: e.path })),
+        episodes: list.map((e) => ({ id: e.id, episode: e.episode ?? 0, title: e.title, bytes: e.bytes ?? 0, path: e.path, files: e.files })),
       })),
     };
   });
   return {
     shows,
     disks: [...disks.values()],
-    movies: movies.map((movie) => ({
-      ...movie,
-      poster: movie.poster ? `/api/images/${movie.id}/poster?v=${version(movie.poster)}` : null,
-    })),
+    movies: movies
+      .map((movie) => ({
+        ...withFiles(movie),
+        poster: movie.poster ? `/api/images/${movie.id}/poster?v=${version(movie.poster)}` : null,
+      }))
+      .sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0)),
   };
 }
 
@@ -99,14 +113,16 @@ export interface Deletion {
   files: { path: string; bytes: number }[];
   bytes: number;
   writable: boolean;
+  /** Every video of the movie, one for each language, wherever it is. */
+  versions: StoredFile[];
 }
 
 /** Everything below a folder, or null when something in it is not plainly part of one movie. */
-async function ownFolder(folder: string, video: string): Promise<string[] | null> {
+async function ownFolder(folder: string, videos: string[]): Promise<string[] | null> {
   const found: string[] = [];
-  const queue = [{ path: folder, extra: false }];
+  const queue = [{ path: folder, extra: false, kept: false }];
   while (queue.length) {
-    const { path, extra } = queue.pop()!;
+    const { path, extra, kept } = queue.pop()!;
     let entries: Dirent[];
     try {
       entries = await readdir(path, { withFileTypes: true });
@@ -116,14 +132,15 @@ async function ownFolder(folder: string, video: string): Promise<string[] | null
     for (const entry of entries) {
       const full = join(path, entry.name);
       if (entry.isDirectory()) {
-        if (!extra && !isExtraFolder(entry.name) && !SUBTITLE_FOLDER.test(entry.name)) return null;
-        queue.push({ path: full, extra: extra || isExtraFolder(entry.name) });
+        const inKept = kept || entry.name === KEPT;
+        if (!extra && !inKept && !isExtraFolder(entry.name) && !SUBTITLE_FOLDER.test(entry.name)) return null;
+        queue.push({ path: full, extra: extra || isExtraFolder(entry.name), kept: inKept });
       } else if (!entry.isFile()) {
         return null;
       } else {
         const extension = extname(entry.name).toLowerCase();
         const known =
-          full === video || extra || entry.name.startsWith('.') || COMPANIONS.has(extension) ||
+          videos.includes(full) || extra || entry.name.startsWith('.') || COMPANIONS.has(extension) ||
           (VIDEO_EXTENSIONS.has(extension) && isExtraFile(basename(entry.name, extname(entry.name))));
         if (!known) return null;
         found.push(full);
@@ -152,8 +169,19 @@ export async function besideFiles(video: string): Promise<string[]> {
   return [video, ...beside];
 }
 
-/** What deleting a movie would remove from the disk. Nothing is changed. */
-export async function planDeletion(db: Db, id: number): Promise<Deletion> {
+/** The checks before a video is deleted: it is a file, and really inside its library. */
+async function checkInside(path: string, root: string): Promise<void> {
+  const info = await lstat(path).catch(() => null);
+  if (!info?.isFile()) throw new HttpError(404, 'The video file is missing. Check that your media storage is mounted.');
+  const [target, realRoot] = await Promise.all([realpath(path), realpath(root)]);
+  if (!isInside(target, realRoot)) throw new HttpError(403, 'That file is outside its library, so it is not deleted.');
+}
+
+/**
+ * What deleting a movie would remove from the disk. Nothing is changed. A movie that is here in several
+ * languages can lose only some of them: `only` names those, by the numbers in `versions`.
+ */
+export async function planDeletion(db: Db, id: number, only?: number[]): Promise<Deletion> {
   const item = db.prepare("SELECT path, root FROM items WHERE id = ? AND kind = 'movie'").get(id) as
     | { path: string; root: string }
     | undefined;
@@ -161,25 +189,42 @@ export async function planDeletion(db: Db, id: number): Promise<Deletion> {
   if (!listLibraries(db).some((library) => library.path === item.root)) {
     throw new HttpError(404, 'That movie is no longer in the library.');
   }
-  const info = await lstat(item.path).catch(() => null);
-  if (!info?.isFile()) throw new HttpError(404, 'The video file is missing. Check that your media storage is mounted.');
-  const [target, root] = await Promise.all([realpath(item.path), realpath(item.root)]);
-  if (!isInside(target, root)) throw new HttpError(403, 'That file is outside its library, so it is not deleted.');
+  const versions = storedFiles(db, id);
+  const chosen = only ? versions.filter((file) => only.includes(file.version)) : versions;
+  if (!chosen.length) throw new HttpError(400, 'Choose what to delete.');
+  for (const file of chosen) await checkInside(file.path, item.root);
+  const videos = chosen.map((file) => file.path);
+  const stays = versions.filter((file) => !chosen.includes(file)).map((file) => file.path);
 
-  const folder = dirname(item.path);
+  const folder = homeOf(item.path);
+  const inside = join(folder, '/');
   const others = db
-    .prepare("SELECT COUNT(*) AS n FROM items WHERE id != ? AND path IS NOT NULL AND substr(path, 1, length(?)) = ?")
-    .get(id, join(folder, '/'), join(folder, '/')) as { n: number };
-  const whole = folder !== item.root && others.n === 0 ? await ownFolder(folder, item.path) : null;
-  const paths = whole ?? (await besideFiles(item.path));
-  const files = await Promise.all(paths.map(async (path) => ({ path, bytes: await size(path) })));
+    .prepare(
+      `SELECT COUNT(*) AS n FROM (
+         SELECT id, path FROM items WHERE path IS NOT NULL UNION ALL SELECT item_id, path FROM versions
+       ) WHERE id != ? AND substr(path, 1, length(?)) = ?`,
+    )
+    .get(id, inside, inside) as { n: number };
+  const whole = !stays.length && folder !== item.root && others.n === 0 ? await ownFolder(folder, videos) : null;
+  const paths = new Set(whole ?? []);
+  for (const video of videos) {
+    if (paths.has(video)) continue;
+    // Subtitles and artwork stay while another file of the same name still needs them.
+    const shared = stays.some((other) => stem(other) === stem(video));
+    for (const path of shared ? [video] : await besideFiles(video)) if (!stays.includes(path)) paths.add(path);
+  }
+  const files = await Promise.all([...paths].map(async (path) => ({ path, bytes: await size(path) })));
+  const folders = await Promise.all([...new Set(files.map((file) => dirname(file.path)))].map(writable));
   return {
     folder: whole ? folder : null,
     files,
     bytes: files.reduce((sum, file) => sum + file.bytes, 0),
-    writable: (await writable(folder)) && (!whole || (await writable(dirname(folder)))),
+    writable: folders.every(Boolean) && (!whole || (await writable(dirname(folder)))),
+    versions,
   };
 }
+
+const stem = (path: string) => basename(path, extname(path));
 
 export const READ_ONLY =
   'The server is not allowed to delete from this folder. Make the media folder writable for it first.';
@@ -189,8 +234,12 @@ export async function deleteFiles(plan: Deletion, video: string): Promise<void> 
   if (!plan.writable) throw new HttpError(403, READ_ONLY);
   try {
     await unlink(video);
+    for (const file of plan.files) {
+      if (file.path === video || (plan.folder && isInside(file.path, plan.folder))) continue;
+      await rm(file.path, { force: true });
+    }
     if (plan.folder) await rm(plan.folder, { recursive: true, force: true });
-    else for (const file of plan.files) if (file.path !== video) await rm(file.path, { force: true });
+    else for (const file of plan.files) await removeEmptyKept(file.path);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code ?? '';
     if (['EROFS', 'EACCES', 'EPERM'].includes(code)) throw new HttpError(403, READ_ONLY);
@@ -238,24 +287,24 @@ export async function deleteEpisodes(db: Db, ids: number[]): Promise<DeletedEpis
     .filter((row): row is NonNullable<typeof row> => Boolean(row) && roots.includes(row!.root));
   if (!rows.length) throw new HttpError(404, 'Those episodes are no longer in the library.');
 
-  for (const row of rows) {
-    const info = await lstat(row.path).catch(() => null);
-    if (!info?.isFile()) throw new HttpError(404, 'The video file is missing. Check that your media storage is mounted.');
-    const [target, root] = await Promise.all([realpath(row.path), realpath(row.root)]);
-    if (!isInside(target, root)) throw new HttpError(403, 'That file is outside its library, so it is not deleted.');
-    if (!(await writable(dirname(row.path)))) throw new HttpError(403, READ_ONLY);
+  // An episode goes in every language it is here in.
+  const videos = rows.flatMap((row) => storedFiles(db, row.id).map((file) => ({ path: file.path, root: row.root })));
+  for (const { path, root } of videos) {
+    await checkInside(path, root);
+    if (!(await writable(dirname(path)))) throw new HttpError(403, READ_ONLY);
   }
 
   try {
-    for (const row of rows) {
-      const files = await besideFiles(row.path);
-      await unlink(row.path);
-      for (const file of files) if (file !== row.path) await rm(file, { force: true });
+    for (const { path } of videos) {
+      const files = await besideFiles(path);
+      await unlink(path);
+      for (const file of files) if (file !== path) await rm(file, { force: true });
+      await removeEmptyKept(path);
     }
     // Folders with no video left go, innermost first, up to the library folder.
     const folders = new Set<string>();
-    for (const row of rows) {
-      for (let dir = dirname(row.path); dir !== row.root && isInside(dir, row.root); dir = dirname(dir)) folders.add(dir);
+    for (const { path, root } of videos) {
+      for (let dir = dirname(path); dir !== root && isInside(dir, root); dir = dirname(dir)) folders.add(dir);
     }
     for (const dir of [...folders].sort((a, b) => b.length - a.length)) {
       if (!(await stat(dir).catch(() => null))) continue;

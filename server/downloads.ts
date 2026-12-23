@@ -18,7 +18,10 @@ export interface Source {
   path: string;
   duration: number;
   hdr: boolean;
+  /** Position among the audio streams of this file. */
   audioIndex: number;
+  /** Position among the audio tracks of all files of the title, which tells copies apart. */
+  sound: number;
 }
 
 interface Copy {
@@ -89,7 +92,7 @@ export class Downloads {
   }
 
   async request(userId: number, source: Source): Promise<void> {
-    const key = `${source.id}-${source.audioIndex}`;
+    const key = `${source.id}-${source.sound}`;
     const existing = this.#copies.get(key);
     if (existing && existing.status !== 'failed') {
       existing.users.add(userId);

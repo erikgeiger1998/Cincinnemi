@@ -4,6 +4,7 @@ import { Art, Facts, Hero, Icon, Link, ListButton, Notice, Row, Spinner, Tile } 
 import { episodeCode, LANGUAGES, languageName, length, progressOf, timeLeft } from './format.ts';
 import { navigate, useApi } from './hooks.ts';
 import { language, t } from './i18n.ts';
+import { OtherLanguages } from './languages.tsx';
 import { MatchForm } from './match.tsx';
 import { ConfirmButton } from './ui.tsx';
 import { DownloadButton, TitleHeading, TrailerButton } from './media.tsx';
@@ -823,6 +824,7 @@ export function TitlePage({ id, admin, downloads }: { id: string; admin: boolean
             </button>
           </div>
           {problem && <p className="error">{problem}</p>}
+          {data.kind === 'movie' && <OtherLanguages id={data.id} onArrival={reload} />}
           {data.cast.length > 0 && (
             <p className="people-line">
               <span className="muted">{t('Cast')}:</span> {data.cast.slice(0, 6).join(', ')}
@@ -864,6 +866,15 @@ export function TitlePage({ id, admin, downloads }: { id: string; admin: boolean
                 {about.overview && <p>{about.overview}</p>}
               </div>
             </div>
+          )}
+          {selected !== undefined && (
+            <OtherLanguages
+              key={selected}
+              id={data.id}
+              season={selected}
+              episodes={episodes.filter((e) => e.season === selected).length}
+              onArrival={reload}
+            />
           )}
           <ol>
             {episodes

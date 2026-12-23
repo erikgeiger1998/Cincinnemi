@@ -11,6 +11,7 @@ import {
 import { parseNfo, type Nfo } from './nfo.ts';
 import { SUBTITLE_EXTENSIONS } from './subtitles.ts';
 import { enrichFromTmdb } from './tmdb.ts';
+import { foldVersions, forgetMissing, homeOf, isKept, KEPT } from './versions.ts';
 
 export interface ScanStatus {
   running: boolean;
@@ -47,7 +48,8 @@ async function walk(root: string, problems: string[]): Promise<Folder[]> {
     }
     const files: string[] = [];
     for (const entry of entries) {
-      if (entry.name.startsWith('.')) continue;
+      // Versions in other languages wait in a hidden folder, out of the way of Radarr and Sonarr.
+      if (entry.name.startsWith('.') && !(entry.name === KEPT && entry.isDirectory())) continue;
       if (entry.isDirectory() && !isExtraFolder(entry.name)) queue.push(join(path, entry.name));
       else if (entry.isFile()) files.push(entry.name);
     }
@@ -141,6 +143,8 @@ export class Scanner {
   #probed = 0;
   #current: Promise<void> | null = null;
   #pending = new Set<number | 'all'>();
+  /** Files that were moved during a scan, which it may have looked for in their earlier place. */
+  #moved = new Set<string>();
 
   constructor(db: Db, config: Config, request: typeof fetch = fetch, watching: () => boolean = () => false) {
     this.#db = db;
@@ -157,6 +161,11 @@ export class Scanner {
     this.#pending.add(libraryId ?? 'all');
     this.#current ??= this.#drain();
     return this.#current;
+  }
+
+  /** Tells a scan that is running now that these files exist, although it did not come across them. */
+  keep(paths: string[]): void {
+    for (const path of paths) this.#moved.add(path);
   }
 
   /** Looks titles up again, keeping matches that an administrator chose. */
@@ -203,8 +212,11 @@ export class Scanner {
       `DELETE FROM items WHERE kind = 'show'
        AND id NOT IN (SELECT parent_id FROM items WHERE parent_id IS NOT NULL)`,
     );
+    foldVersions(this.#db);
     if (this.#config.tmdbKey) {
       await enrichFromTmdb(this.#db, this.#config, this.status.problems, this.#request);
+      // Now that titles are identified, files in different folders can be recognised as one film.
+      foldVersions(this.#db);
     }
   }
 
@@ -214,12 +226,20 @@ export class Scanner {
 
   async #scanRoot(root: string, kind: 'movie' | 'episode'): Promise<void> {
     const problemsBefore = this.status.problems.length;
+    this.#moved.clear();
     const folders = await walk(root, this.status.problems);
     const complete = this.status.problems.length === problemsBefore;
     if (kind === 'movie') await dropSmallExtras(root, folders);
     const byPath = new Map(folders.map((folder) => [folder.path, folder]));
     const jobs: FileJob[] = folders.flatMap((folder) =>
-      folder.files.filter(isVideo).map((file) => ({ folder, file, path: join(folder.path, file) })),
+      folder.files.filter(isVideo).map((file) => {
+        const path = join(folder.path, file);
+        if (!isKept(path)) return { folder, file, path };
+        // A version that was set aside is described by the folder it came from.
+        const home = homeOf(path);
+        const beside = (byPath.get(home)?.files ?? []).filter((name) => !isVideo(name));
+        return { folder: { path: home, files: [...beside, file] }, file, path };
+      }),
     );
 
     // An empty or unreadable root usually means a missing mount. Keep what we know.
@@ -251,11 +271,7 @@ export class Scanner {
     await Promise.all(Array.from({ length: 3 }, (_, number) => worker(number)));
 
     if (!complete) return;
-    const known = this.#db
-      .prepare('SELECT id, path FROM items WHERE root = ? AND path IS NOT NULL')
-      .all(root) as { id: number; path: string }[];
-    const remove = this.#db.prepare('DELETE FROM items WHERE id = ?');
-    for (const item of known) if (!seen.has(item.path)) remove.run(item.id);
+    forgetMissing(this.#db, root, (path) => seen.has(path) || this.#moved.has(path));
   }
 
   async #addMovie(root: string, job: FileJob): Promise<void> {
@@ -414,6 +430,33 @@ export class Scanner {
       });
   }
 
+  /** Brings a file up to date that is a version of an item. False when it is not one. */
+  async #saveVersion(job: FileJob, signature: string, beside: SubtitleTrack[]): Promise<boolean> {
+    const version = this.#db.prepare('SELECT id, signature, subtitles FROM versions WHERE path = ?').get(job.path) as
+      | { id: number; signature: string | null; subtitles: string | null }
+      | undefined;
+    if (!version) return false;
+    const number = (tracks: SubtitleTrack[]) => JSON.stringify(tracks.map((track, id) => ({ ...track, id })));
+    if (version.signature === signature) {
+      const embedded = (JSON.parse(version.subtitles ?? '[]') as SubtitleTrack[]).filter((t) => t.stream !== undefined);
+      this.#db.prepare('UPDATE versions SET subtitles = ? WHERE id = ?').run(number([...beside, ...embedded]), version.id);
+      return true;
+    }
+    this.#probed++;
+    const media = await probe(this.#config.ffprobe, job.path);
+    this.#db
+      .prepare(
+        `UPDATE versions SET duration = ?, container = ?, video_codec = ?, pixel_format = ?, width = ?, height = ?,
+           audio = ?, subtitles = ?, signature = ?, chapters = ?, hdr = ? WHERE id = ?`,
+      )
+      .run(
+        media.duration, media.container, media.videoCodec, media.pixelFormat, media.width, media.height,
+        JSON.stringify(media.audio), number([...beside, ...media.subtitles]), signature,
+        JSON.stringify(media.markers), media.hdr ? 1 : 0, version.id,
+      );
+    return true;
+  }
+
   async #save(
     job: FileJob,
     item: {
@@ -434,6 +477,7 @@ export class Scanner {
     const key = `file:${job.path}`;
     const signature = `${info.size}:${Math.round(info.mtimeMs)}`;
     const subtitles = externalSubtitles(job.folder, basename(job.file, extname(job.file)));
+    if (await this.#saveVersion(job, signature, subtitles)) return;
     const existing = this.#db
       .prepare('SELECT id, signature, subtitles, backdrop FROM items WHERE key = ?')
       .get(key) as { id: number; signature: string; subtitles: string; backdrop: string | null } | undefined;

@@ -178,6 +178,38 @@ export interface RadarrRequest {
   } | null;
 }
 
+export interface LanguageStatus {
+  /** Further languages can be looked for: Radarr or Sonarr is set up. */
+  enabled: boolean;
+  spoken: { language: string; episodes: number | null }[];
+  requests: {
+    id: number;
+    language: string;
+    state: 'waiting' | 'downloading' | 'importing' | 'downloaded' | 'problem' | 'stopped' | 'unknown' | 'mislabelled';
+    percent: number | null;
+    message: string | null;
+    canCancel: boolean;
+  }[];
+}
+
+export interface LanguageOffer {
+  language: string;
+  quality: string | null;
+  bytes: number;
+  episodes: number | null;
+  of: number | null;
+}
+
+/** One video file of a title, for the administrator. */
+export interface StoredFile {
+  version: number;
+  path: string;
+  bytes: number;
+  languages: string[];
+  /** The hidden folder it is in, as a path below the library. */
+  hidden: string | null;
+}
+
 export interface DownloadInfo {
   allowed: boolean;
   name: string;
@@ -380,7 +412,7 @@ export interface StoredShow {
   seasons: {
     season: number;
     bytes: number;
-    episodes: { id: number; episode: number; title: string | null; bytes: number; path: string }[];
+    episodes: { id: number; episode: number; title: string | null; bytes: number; path: string; files: StoredFile[] }[];
   }[];
 }
 
@@ -399,10 +431,13 @@ export interface StorageReport {
     bytes: number | null;
     addedAt: number;
     poster: string | null;
+    /** Every file, when there is more than one. */
+    files: StoredFile[];
   }[];
 }
 
 export interface Deletion {
+  versions: StoredFile[];
   folder: string | null;
   files: { path: string; bytes: number }[];
   bytes: number;

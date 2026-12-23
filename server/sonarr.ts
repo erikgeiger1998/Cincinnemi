@@ -1,5 +1,6 @@
 import type { Config } from './config.ts';
 import { HttpError } from './http.ts';
+import { SEARCH_TIMEOUT_MS, untilTrue, type Release } from './releases.ts';
 
 export interface SonarrSeries {
   tvdbId: number;
@@ -30,8 +31,11 @@ interface SonarrApiSeries {
   statistics?: { episodeFileCount?: number; episodeCount?: number };
 }
 
-interface QueueRecord {
+export interface SeriesQueueRecord {
+  id?: number;
   seriesId?: number;
+  seasonNumber?: number;
+  episodeId?: number;
   size?: number;
   sizeleft?: number;
   timeleft?: string;
@@ -39,6 +43,14 @@ interface QueueRecord {
   trackedDownloadStatus?: string;
   trackedDownloadState?: string;
   statusMessages?: { messages?: string[] }[];
+}
+
+export interface SeasonEpisode {
+  id: number;
+  seasonNumber: number;
+  episodeNumber: number;
+  hasFile?: boolean;
+  episodeFile?: { path?: string };
 }
 
 export interface SeriesProgress {
@@ -116,7 +128,7 @@ export class Sonarr {
     this.#request = request;
   }
 
-  async #call<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  async #call<T>(path: string, init: { method?: string; body?: unknown; timeout?: number } = {}): Promise<T> {
     if (!sonarrConfigured(this.#config)) throw new HttpError(400, 'Sonarr is not set up. Ask an administrator.');
     const base = this.#config.sonarrUrl.replace(/\/+$/, '');
     let response: Response;
@@ -128,7 +140,7 @@ export class Sonarr {
           ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
         },
         body: init.body === undefined ? undefined : JSON.stringify(init.body),
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(init.timeout ?? 15_000),
       });
     } catch {
       throw new HttpError(502, 'Sonarr cannot be reached.');
@@ -164,6 +176,14 @@ export class Sonarr {
       await this.#call('/command', { method: 'POST', body: { name: 'SeriesSearch', seriesId: series.id } });
       return present(series);
     }
+    await this.#create(series, language, libraries, true);
+    return present(series);
+  }
+
+  /** Adds a series Sonarr does not have yet, and either looks for all its episodes or leaves it at that. */
+  async #create(
+    series: SonarrApiSeries, language: string | undefined, libraries: { movies: string[]; shows: string[] }, search: boolean,
+  ): Promise<SonarrApiSeries | null> {
     const { profiles, folders } = await this.options();
     const rootFolderPath = this.#config.sonarrRootFolder || chooseFolder(folders, libraries);
     const qualityProfileId =
@@ -171,14 +191,86 @@ export class Sonarr {
     if (!rootFolderPath || qualityProfileId === undefined) {
       throw new HttpError(502, 'Sonarr has no root folder or quality profile set up.');
     }
-    await this.#call('/series', {
+    return this.#call<SonarrApiSeries | null>('/series', {
       method: 'POST',
       body: {
-        ...series, rootFolderPath, qualityProfileId, monitored: true, seasonFolder: true,
-        addOptions: { monitor: 'all', searchForMissingEpisodes: true },
+        ...series, rootFolderPath, qualityProfileId, monitored: search, seasonFolder: true,
+        addOptions: { monitor: search ? 'all' : 'none', searchForMissingEpisodes: search },
       },
     });
-    return present(series);
+  }
+
+  // ---- Another language for a season that is in the library ----
+
+  /** Finds a show of the library among Sonarr's series, by its numbers or else by its folder. */
+  async #known(show: { tmdbId: number | null; imdbId: string | null; folder: string }): Promise<SonarrApiSeries | undefined> {
+    const all = await this.#call<SonarrApiSeries[]>('/series');
+    return (Array.isArray(all) ? all : []).find(
+      (s) =>
+        s.id && ((show.tmdbId && s.tmdbId === show.tmdbId) || (show.imdbId && s.imdbId === show.imdbId) ||
+          (s.path && norm(s.path).split('/').pop()!.toLowerCase() === show.folder.toLowerCase())),
+    );
+  }
+
+  async idOf(show: { tmdbId: number | null; imdbId: string | null; folder: string }): Promise<number | null> {
+    return (await this.#known(show))?.id ?? null;
+  }
+
+  /** Adds a series without looking for its episodes, and waits until Sonarr has read its list of them. */
+  async addQuietly(tvdbId: number, language: string | undefined, libraries: { movies: string[]; shows: string[] }): Promise<number> {
+    const series = (await this.#find(`tvdb:${tvdbId}`)).find((s) => s.tvdbId === tvdbId);
+    if (!series) throw new HttpError(404, 'Sonarr does not know that series.');
+    const id = series.id || (await this.#create(series, language, libraries, false))?.id;
+    if (!id) throw new HttpError(502, 'Sonarr did not add the series.');
+    await untilTrue(async () => (await this.#call<unknown[]>(`/episode?seriesId=${id}`))?.length > 0);
+    return id;
+  }
+
+  /** The episodes of a season, with the file Sonarr has for each. */
+  async season(id: number, season: number): Promise<SeasonEpisode[]> {
+    const found = await this.#call<SeasonEpisode[]>(`/episode?seriesId=${id}&seasonNumber=${season}&includeEpisodeFile=true`);
+    return (Array.isArray(found) ? found : []).filter((e) => e.seasonNumber === season);
+  }
+
+  /** Everything Sonarr's indexers offer for a season now. This asks them all, so it takes a while. */
+  async releases(id: number, season: number): Promise<Release[]> {
+    const found = await this.#call<Release[]>(`/release?seriesId=${id}&seasonNumber=${season}`, { timeout: SEARCH_TIMEOUT_MS });
+    return Array.isArray(found) ? found : [];
+  }
+
+  /** Downloads one release from the last search. Sonarr remembers a search for half an hour. */
+  async grab(release: Release): Promise<void> {
+    await this.#call('/release', {
+      method: 'POST', body: { guid: release.guid, indexerId: release.indexerId }, timeout: 60_000,
+    });
+  }
+
+  /** Stops Sonarr from replacing or fetching these episodes by itself. */
+  async leaveAlone(episodeIds: number[]): Promise<void> {
+    if (episodeIds.length) await this.#call('/episode/monitor', { method: 'PUT', body: { episodeIds, monitored: false } });
+  }
+
+  async rescan(id: number): Promise<void> {
+    await this.#call('/command', { method: 'POST', body: { name: 'RescanSeries', seriesId: id } });
+  }
+
+  /** Has Sonarr look at the disk again, and waits until it has noticed that these episodes are gone. */
+  async forgetFiles(id: number, season: number, episodeIds: number[]): Promise<boolean> {
+    await this.rescan(id);
+    return untilTrue(async () => !(await this.season(id, season)).some((e) => episodeIds.includes(e.id) && e.hasFile));
+  }
+
+  async queueOf(id: number, season: number): Promise<SeriesQueueRecord[]> {
+    const queue = await this.#call<{ records?: SeriesQueueRecord[] }>('/queue?page=1&pageSize=500');
+    return (queue?.records ?? []).filter((r) => r.seriesId === id && (r.seasonNumber === undefined || r.seasonNumber === season));
+  }
+
+  async cancelDownloads(id: number, season: number, episodeIds: number[]): Promise<void> {
+    for (const record of await this.queueOf(id, season)) {
+      if (!record.id || (record.episodeId && !episodeIds.includes(record.episodeId))) continue;
+      // A season pack is listed once per episode, and leaves the queue as a whole.
+      await this.#call(`/queue/${record.id}?removeFromClient=true&blocklist=false&skipRedownload=true`, { method: 'DELETE' }).catch(() => {});
+    }
   }
 
   /** Takes the series out of Sonarr, which also stops its downloads. Files already on disk are kept. */
@@ -216,12 +308,7 @@ export class Sonarr {
     episodes: { season: number; episode: number }[],
     whole: boolean,
   ): Promise<boolean> {
-    const all = await this.#call<SonarrApiSeries[]>('/series');
-    const series = (Array.isArray(all) ? all : []).find(
-      (s) =>
-        s.id && ((show.tmdbId && s.tmdbId === show.tmdbId) || (show.imdbId && s.imdbId === show.imdbId) ||
-          (s.path && norm(s.path).split('/').pop()!.toLowerCase() === show.folder.toLowerCase())),
-    );
+    const series = await this.#known(show);
     if (!series?.id) return false;
     if (whole) {
       await this.#call(`/series/${series.id}?deleteFiles=false`, { method: 'DELETE' });
@@ -252,9 +339,9 @@ export class Sonarr {
   async progress(): Promise<Map<number, SeriesProgress>> {
     const [all, queue] = await Promise.all([
       this.#call<SonarrApiSeries[]>('/series'),
-      this.#call<{ records?: QueueRecord[] }>('/queue?page=1&pageSize=500'),
+      this.#call<{ records?: SeriesQueueRecord[] }>('/queue?page=1&pageSize=500'),
     ]);
-    const queued = new Map<number, QueueRecord[]>();
+    const queued = new Map<number, SeriesQueueRecord[]>();
     for (const record of queue?.records ?? []) {
       if (record.seriesId) queued.set(record.seriesId, [...(queued.get(record.seriesId) ?? []), record]);
     }

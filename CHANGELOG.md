@@ -3,6 +3,16 @@
 ## Unreleased
 
 Added
+- Other languages for a title you have: **Check other languages** on the page of a movie or a season
+  asks Radarr or Sonarr what there is, and downloads the one you choose next to the file you have.
+  The player's audio button lists the languages of both files, in every app, and switching keeps
+  your place. The first file waits in a hidden `.languages` folder, where Radarr and Sonarr do not
+  replace it. The server needs write access to the media for this
+- Two files of one title in different languages are shown as one title. Two files in the same
+  language, such as a film in two parts, stay separate
+- Settings → Storage shows every language of a movie with its file, the hidden folder included, and
+  can delete one language or all of them. Episodes are deleted in every language
+- The audio menu names languages in full, in the language of the profile
 - Discover can show only titles released for the market of a language, such as Hungary: films by
   their release there, TV shows by where they can be watched. It is a good sign of a dub or subtitles,
   not a promise of one

@@ -69,7 +69,7 @@ test('conversion arguments for the processor and the graphics card', () => {
   assert.ok(!copied.includes('-hwaccel'), 'copied video needs no graphics card');
   const low = hlsArgs({ item, start: 0, audioIndex: 0, copyVideo: false, output: '/o', quality: '480' });
   assert.ok(low.includes('1.5M') && low.join(' ').includes('min(480,'), 'a lower quality is smaller and cheaper');
-  const source = { id: 1, path: '/m/a.mkv', duration: 10, hdr: false, audioIndex: 1 };
+  const source = { id: 1, path: '/m/a.mkv', duration: 10, hdr: false, audioIndex: 1, sound: 1 };
   assert.ok(copyArgs(source, 'software', '', '/o.mp4').includes('0:a:1?'));
 });
 

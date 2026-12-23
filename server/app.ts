@@ -33,8 +33,10 @@ import { deleteEpisodes, deleteFiles, planDeletion, READ_ONLY, storageReport } f
 import { findMisfiled, moveMisfiled } from './misfiled.ts';
 import { needsConversion, readTextSubtitle, toWebVtt } from './subtitles.ts';
 import { matchByImdb, unmatchedWhere } from './tmdb.ts';
-import { describeTracks } from './tracks.ts';
+import { describeAudio, describeTracks } from './tracks.ts';
 import type { User } from './users.ts';
+import { OtherLanguages } from './otherLanguages.ts';
+import { filesOf, forgetFile, soundsOf, versionOfTrack, type ItemFile, type Sound } from './versions.ts';
 import { VERSION } from './version.ts';
 
 /** How long after a player's last request its viewer still counts as watching. */
@@ -115,11 +117,25 @@ export async function createApp(
   });
 
   /** The audio track a viewer should hear unless they choose another. */
-  const preferredAudio = (user: User, media: Playable) => {
+  const preferredAudio = (user: User, sounds: Sound[]) => {
     const wanted = user.preferences.audioLanguage;
-    const found = wanted ? media.audio.find((track) => languageKey(track.language) === wanted) : undefined;
-    return found?.index ?? Math.max(0, media.audio.findIndex((track) => track.isDefault));
+    const found = wanted ? sounds.findIndex(({ track }) => languageKey(track.language) === wanted) : -1;
+    return found >= 0 ? found : Math.max(0, sounds.findIndex(({ track }) => track.isDefault));
   };
+
+  /** The file, and the audio track in it, that a viewer gets: the chosen one, or what their profile prefers. */
+  const chooseSound = (user: User, item: ItemRow & { path: string }, chosen?: unknown) => {
+    const files = filesOf(db, item);
+    const sounds = soundsOf(files);
+    const position = Number.isInteger(chosen) && sounds[chosen as number] ? (chosen as number) : preferredAudio(user, sounds);
+    const sound = sounds[position];
+    return { sounds, position, file: sound?.file ?? files[0]!, audioIndex: sound?.track.index ?? 0 };
+  };
+
+  /** The file each viewer is playing, when it is not the item's own: its subtitles are the ones to list. */
+  const playingVersion = new Map<number, { itemId: number; version: number }>();
+  const fileOf = (item: ItemRow & { path: string }, version: number): ItemFile | undefined =>
+    filesOf(db, item).find((file) => file.version === version);
 
   // Apps use this to check that an address really is a Cincinnemi server.
   open('GET', /^\/api\/health$/, ({ res }) => {
@@ -731,6 +747,62 @@ export async function createApp(
     sendJson(res, 200, { ok: true });
   });
 
+  // ---- Other languages: a second file of a title, next to the one that is here ----
+
+  const languages = new OtherLanguages(
+    db, scanner, discover,
+    () => ({ radarr: radarrConfigured(config) ? radarr : null, sonarr: sonarrConfigured(config) ? sonarr : null }),
+    libraryFolders,
+  );
+  let languageTimer: NodeJS.Timeout | undefined;
+  let following = false;
+  const watchLanguages = async () => {
+    if (following) return;
+    following = true;
+    await languages.tick().catch((error: unknown) => console.error('Following language downloads failed:', error));
+    following = false;
+  };
+  const seasonOf = (item: ItemRow, value: unknown): number | null => {
+    if (item.kind !== 'show') return null;
+    const season = Number(value);
+    if (value === null || value === undefined || !Number.isInteger(season) || season < 0) throw new HttpError(400, 'Choose a season.');
+    return season;
+  };
+
+  /** What is spoken in a title now, and which languages are on their way. */
+  signedIn('GET', /^\/api\/items\/(\d+)\/languages$/, async ({ res, url, params }, user) => {
+    const item = findItem(user, params[0]);
+    const season = seasonOf(item, url.searchParams.get('season'));
+    sendJson(res, 200, {
+      enabled: languages.available(item),
+      spoken: languages.spoken(item, season),
+      requests: languages.available(item) ? await languages.progress(user, item, season) : [],
+    });
+  });
+
+  signedIn('POST', /^\/api\/items\/(\d+)\/languages\/check$/, async ({ req, res, params }, user) => {
+    const item = findItem(user, params[0]);
+    const { season } = await readJson(req);
+    if (!searches.allow(`languages|${user.id}`)) throw new HttpError(429, 'Too many searches. Try again in a few minutes.');
+    sendJson(res, 200, { offers: await languages.check(item, seasonOf(item, season)) });
+  });
+
+  signedIn('POST', /^\/api\/items\/(\d+)\/languages$/, async ({ req, res, params }, user) => {
+    const item = findItem(user, params[0]);
+    const { season, language } = await readJson(req);
+    if (typeof language !== 'string' || !LANGUAGE_CODES.includes(language)) throw new HttpError(400, 'Choose one of the listed languages.');
+    await languages.download(user, item, seasonOf(item, season), language);
+    activity.log(user.id, 'request', `${item.title} (${language.toUpperCase()})`);
+    sendJson(res, 200, { ok: true });
+  });
+
+  signedIn('DELETE', /^\/api\/items\/(\d+)\/languages\/(\d+)$/, async ({ res, params }, user) => {
+    const item = findItem(user, params[0]);
+    await languages.cancel(user, item, Number(params[1]));
+    activity.log(user.id, 'cancel', item.title);
+    sendJson(res, 200, { ok: true });
+  });
+
   signedIn('GET', /^\/api\/items\/(\d+)$/, ({ res, params }, user) => {
     const item = findItem(user, params[0]);
     const people = JSON.parse(item.people ?? '{}') as { cast?: string[]; directors?: string[] };
@@ -744,7 +816,10 @@ export async function createApp(
         ...toCard(item),
         ...extras,
         videoCodec: item.video_codec,
-        audio: audioTracks(item).map(({ language, title, codec, channels }) => ({ language, title, codec, channels })),
+        audio: describeAudio(
+          item.path ? soundsOf(filesOf(db, item as ItemRow & { path: string })).map(({ track }) => track) : [],
+          user.preferences.appLanguage || 'en',
+        ).map(({ language, title, codec, channels }) => ({ language, title, codec, channels })),
         subtitles: subtitleChoices(user, item).subtitles.map((t) => t.name),
       });
       return;
@@ -840,16 +915,20 @@ export async function createApp(
     const { again, language } = await readJson(req);
     if (language !== undefined && typeof language !== 'string') throw new HttpError(400, 'Choose one of the listed languages.');
     if (!searches.allow(`search|${user.id}`)) throw new HttpError(429, 'Too many searches. Try again in a few minutes.');
+    const playing = playingVersion.get(user.id);
+    const file = (playing?.itemId === item.id && fileOf(item, playing.version)) || item;
     const result = await subtitles.fetch(
-      user.id, item.id, subtitleTracks(item), user.preferences.downloadLanguages, again === true, language,
+      user.id, item.id, subtitleTracks(file), user.preferences.downloadLanguages, again === true, language,
     );
-    sendJson(res, 200, { ...result, ...subtitleChoices(user, item) });
+    sendJson(res, 200, { ...result, ...subtitleChoices(user, file) });
   });
 
   signedIn('POST', /^\/api\/play\/(\d+)$/, async ({ req, res, params }, user) => {
     const item = findVideo(user, params[0]);
     const body = await readJson(req);
-    const media = playable(item);
+    // Another language may be in another file; the player only sees one list of audio tracks.
+    const { sounds, position: soundIndex, file, audioIndex } = chooseSound(user, item, body.audio);
+    const media = playable(file);
     if (!(await stat(media.path).catch(() => null))) {
       throw new HttpError(404, 'The video file is missing. Check that your media storage is mounted.');
     }
@@ -859,10 +938,6 @@ export async function createApp(
       ? Math.max(0, Math.min(requested, Math.max(0, media.duration - 5)))
       : 0;
     const { autoplayNext } = user.preferences;
-    const audioIndex =
-      Number.isInteger(body.audio) && media.audio[body.audio as number]
-        ? (body.audio as number)
-        : preferredAudio(user, media);
     let plan = planPlayback(media, audioIndex, readCapabilities(body.caps));
     // The player asks for a full conversion after the browser rejects the first attempt.
     if (body.compatible === true) plan = { mode: 'hls', copyVideo: false };
@@ -875,7 +950,7 @@ export async function createApp(
     const replaces = typeof body.replaces === 'string' ? body.replaces : undefined;
     const stream =
       plan.mode === 'direct'
-        ? { url: `/api/stream/${item.id}`, sessionId: null, start: 0, accelerated: false }
+        ? { url: `/api/stream/${item.id}${file.version ? `?v=${file.version}` : ''}`, sessionId: null, start: 0, accelerated: false }
         : await transcoder
             .start(user.id, media, position, audioIndex, plan.copyVideo, replaces, quality ?? '1080')
             .then(({ sessionId, start, accelerated }) => ({
@@ -885,6 +960,7 @@ export async function createApp(
       await transcoder.stop(replaces);
     }
 
+    playingVersion.set(user.id, { itemId: item.id, version: file.version });
     watchedAt = Date.now();
     const name = downloadName(item);
     activity.log(user.id, 'play', name, 30 * 60_000);
@@ -896,7 +972,7 @@ export async function createApp(
     void thumbnails.request(item).catch(() => {});
     const next = library.nextEpisode(user.id, item);
     const sequel = library.nextInCollection(user.id, item);
-    const scanned = subtitleTracks(item);
+    const scanned = subtitleTracks(file);
     sendJson(res, 200, {
       ...stream,
       mode: plan.mode,
@@ -904,10 +980,10 @@ export async function createApp(
       position,
       duration: media.duration,
       item: toCard(item),
-      audioIndex,
-      audio: media.audio,
-      markers: JSON.parse(item.chapters ?? '[]') as Marker[],
-      ...subtitleChoices(user, item),
+      audioIndex: soundIndex,
+      audio: describeAudio(sounds.map(({ track }) => track), user.preferences.appLanguage || 'en'),
+      markers: JSON.parse(file.chapters ?? '[]') as Marker[],
+      ...subtitleChoices(user, file),
       fetchSubtitles: subtitles.shouldFetch(user.id, item.id, scanned, user.preferences.downloadLanguages),
       subtitleDownloads: subtitles.available,
       subtitleLanguages: subtitleLanguages(user),
@@ -970,9 +1046,11 @@ export async function createApp(
     sendJson(res, 200, { ok: true, alive });
   });
 
-  signedIn('GET', /^\/api\/stream\/(\d+)$/, async ({ req, res, params }, user) => {
+  signedIn('GET', /^\/api\/stream\/(\d+)$/, async ({ req, res, url, params }, user) => {
     watchedAt = Date.now();
-    await sendFile(req, res, findVideo(user, params[0]).path, { 'Cache-Control': 'private, no-cache' });
+    const file = fileOf(findVideo(user, params[0]), Number(url.searchParams.get('v')) || 0);
+    if (!file) throw new HttpError(404, 'The video file is missing. Check that your media storage is mounted.');
+    await sendFile(req, res, file.path, { 'Cache-Control': 'private, no-cache' });
   });
 
   signedIn('GET', /^\/api\/hls\/([\w-]+)\/([\w.]+)$/, async ({ req, res, params }, user) => {
@@ -992,7 +1070,8 @@ export async function createApp(
   });
 
   signedIn('GET', /^\/api\/subtitles\/(\d+)\/(\d+)$/, async ({ res, url, params }, user) => {
-    const item = findVideo(user, params[0]);
+    const item = fileOf(findVideo(user, params[0]), versionOfTrack(Number(params[1])));
+    if (!item) throw new HttpError(404, 'No such subtitles.');
     const available = subtitles.tracks(user.id, item.id, subtitleTracks(item));
     const track = available.find((t) => t.id === Number(params[1]));
     if (!track) throw new HttpError(404, 'No such subtitles.');
@@ -1048,7 +1127,7 @@ export async function createApp(
   };
 
   signedIn('GET', /^\/api\/items\/(\d+)\/download$/, async ({ res, params }, user) => {
-    const item = findVideo(user, params[0]);
+    const { file: item } = chooseSound(user, findVideo(user, params[0]));
     sendJson(res, 200, {
       allowed: config.allowDownloads,
       name: downloadName(item),
@@ -1061,7 +1140,7 @@ export async function createApp(
 
   signedIn('GET', /^\/api\/items\/(\d+)\/download\/original$/, async ({ req, res, params }, user) => {
     allowed();
-    const item = findVideo(user, params[0]);
+    const { file: item } = chooseSound(user, findVideo(user, params[0]));
     activity.log(user.id, 'download', downloadName(item), 30 * 60_000);
     await sendFile(req, res, item.path, {
       'Content-Disposition': attachment(`${downloadName(item)}${extname(item.path)}`),
@@ -1072,14 +1151,14 @@ export async function createApp(
   signedIn('POST', /^\/api\/items\/(\d+)\/download\/copy$/, async ({ req, res, params }, user) => {
     allowed();
     await readJson(req);
-    const item = findVideo(user, params[0]);
+    const { file: item, audioIndex, position } = chooseSound(user, findVideo(user, params[0]));
     const media = playable(item);
     if (!(await stat(media.path).catch(() => null))) {
       throw new HttpError(404, 'The video file is missing. Check that your media storage is mounted.');
     }
     await downloads.request(user.id, {
       id: item.id, path: media.path, duration: media.duration, hdr: media.hdr === true,
-      audioIndex: preferredAudio(user, media),
+      audioIndex, sound: position,
     });
     activity.log(user.id, 'download', downloadName(item), 30 * 60_000);
     sendJson(res, 202, { ok: true });
@@ -1109,13 +1188,30 @@ export async function createApp(
     sendJson(res, 200, await planDeletion(db, Number(params[0])));
   });
 
-  adminOnly('DELETE', /^\/api\/storage\/movies\/(\d+)$/, async ({ res, params }, user) => {
+  adminOnly('DELETE', /^\/api\/storage\/movies\/(\d+)$/, async ({ res, url, params }, user) => {
     const id = Number(params[0]);
-    const plan = await planDeletion(db, id);
+    // Of a movie in several languages, some can stay: "?files=0,3" deletes only those.
+    const asked = url.searchParams.get('files');
+    const only = asked === null ? undefined : asked.split(',').filter((n) => /^\d+$/.test(n)).map(Number);
+    const plan = await planDeletion(db, id, only);
     if (!plan.writable) throw new HttpError(403, READ_ONLY);
     const movie = db.prepare('SELECT title, path, tmdb_id FROM items WHERE id = ?').get(id) as {
       title: string; path: string; tmdb_id: number | null;
     };
+    const goes = only ? plan.versions.filter((file) => only.includes(file.version)) : plan.versions;
+    if (goes.length < plan.versions.length) {
+      if (languages.busy(id)) throw new HttpError(409, 'A language is being downloaded for this movie. Wait for it, or cancel it first.');
+      await deleteFiles(plan, goes[0]!.path);
+      for (const file of goes) forgetFile(db, id, file.path);
+      activity.log(user.id, 'delete', `${movie.title} (${goes.flatMap((file) => file.languages).join(', ').toUpperCase() || '?'})`);
+      let warning: string | null = null;
+      if (movie.tmdb_id && radarrConfigured(config)) {
+        await radarr.fileDeleted(movie.tmdb_id).catch(() => {
+          warning = 'The files are deleted, but Radarr could not be told. Remove the movie there, or it may be downloaded again.';
+        });
+      }
+      return sendJson(res, 200, { ok: true, warning });
+    }
     await deleteFiles(plan, movie.path);
     db.prepare('DELETE FROM items WHERE id = ?').run(id);
     activity.forgetItem(id);
@@ -1278,6 +1374,8 @@ export async function createApp(
     scanner,
     transcoder,
     setupCode,
+    /** Looks once whether languages that were asked for have arrived. */
+    followLanguages: watchLanguages,
     /** Scans the libraries now and then at the configured interval. */
     start() {
       started = true;
@@ -1289,11 +1387,14 @@ export async function createApp(
       void watchSonarr();
       sonarrTimer = setInterval(() => void watchSonarr(), 30_000);
       sonarrTimer.unref();
+      languageTimer = setInterval(() => void watchLanguages(), 30_000);
+      languageTimer.unref();
     },
     async close() {
       clearInterval(scanTimer);
       clearInterval(radarrTimer);
       clearInterval(sonarrTimer);
+      clearInterval(languageTimer);
       await transcoder.close();
       await downloads.close();
       await previews.close();

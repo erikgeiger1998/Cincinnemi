@@ -129,6 +129,7 @@ flowchart LR
 - Resumes where each person stopped, on any device
 - Next episode autoplay, and skip buttons for intros and credits marked in chapters
 - Audio track and subtitle choice, playback speed, picture in picture
+- One title in several languages, from one file or several, switched with the audio button
 - Subtitle delay in half-second steps, for files that are slightly out of sync
 - Video quality choice (1080p, 720p, 480p) for slower connections, remembered on each device
 - Small pictures of the film as you move along the timeline, made in the background the first time a film is played
@@ -537,6 +538,25 @@ series too. Add its address and API key under **Settings → Server** (or set
 libraries. **Fetch this series** adds every season; the **Requests** page counts the episodes as
 they arrive. Discover stays about films, and deleting from Storage covers films only.
 
+### Other languages for a title you have
+
+The page of a movie, and each season of a show, lists the languages you can hear it in. With
+Radarr (movies) or Sonarr (series) set up, **Check other languages** asks your indexers what else
+there is. **Download** fetches the chosen language as a second file and keeps the one you have. When
+it has arrived, the audio button in the player lists both, and a profile's preferred audio language
+picks the right file by itself. The two files are separate, so each uses its own disk space, and
+different cuts of a film may be a few seconds apart when you switch.
+
+- Radarr and Sonarr keep one file per title and delete the old one. So the server first moves
+  your file to a hidden folder beside it, such as `Film (2020)/.languages/hu/`, which both programs
+  leave alone. Cancelling the download, or a download that cannot start, moves it back.
+- Radarr stops monitoring the movie, and Sonarr those episodes, so neither replaces the new file.
+- The server needs to be allowed to write to the media folder, as for deleting (see below).
+- Languages come from the names of the releases, which are sometimes wrong. The page says so when
+  the file that arrived does not have the language.
+- You can also add a file yourself: put `Film.2020.1080p.ENG.mkv` next to `Film.2020.1080p.HUN.mkv`.
+  They become one film when their audio tracks name different languages.
+
 ### Disk space, deleting films and activity
 
 These are for administrators, under **Settings**.
@@ -544,7 +564,8 @@ These are for administrators, under **Settings**.
 **Storage** shows the free and used space of each disk with a library on it, and lists every
 film in your libraries with its size and place on the disk. Delete films one at a time, or
 tick several (or **Select all**) and **Delete selected**. Either way you first see what will go: the whole folder when it holds only
-that film, otherwise the film and the files named after it. Deleting cannot be undone. A
+that film, otherwise the film and the files named after it. A film in several languages lists each
+file, with the hidden folder it may be in, and you can untick the ones to keep. Deleting cannot be undone. A
 film requested through Radarr is also taken out of Radarr, so it is not downloaded again.
 A torrent client that keeps its own hard-linked copy still holds the space. TV shows cannot
 be deleted here.
