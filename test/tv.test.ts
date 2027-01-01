@@ -51,3 +51,16 @@ test('app versions match the server', () => {
   assert.equal(JSON.parse(readFileSync(join(root, 'apps/webos/appinfo.json'), 'utf8')).version, VERSION);
   assert.match(readFileSync(join(root, 'apps/mobile/pubspec.yaml'), 'utf8'), new RegExp(`^version: ${VERSION}\\+`, 'm'));
 });
+
+test('the place in a film is known between late readings of its clock', async () => {
+  const { FilmClock } = await import('../web/src/separateSound.ts');
+  const clock = new FilmClock();
+  // The film really is at 100 + now; each reading is late by up to 0.25 s.
+  const late = [0.2, 0.05, 0.25, 0.1, 0.01, 0.15];
+  late.slice(0, 3).forEach((by, i) => clock.read(100 + i - by, i, 1));
+  assert.equal(clock.at(3, 1), null, 'too few readings');
+  late.forEach((by, i) => clock.read(103 + i - by, 3 + i, 1));
+  assert.ok(Math.abs(clock.at(10, 1)! - 110) < 0.02);
+  clock.read(500, 11, 1);
+  assert.equal(clock.at(11, 1), null, 'a jump starts afresh');
+});

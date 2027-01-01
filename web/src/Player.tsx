@@ -6,6 +6,7 @@ import { clock, episodeCode, scrubStep } from './format.ts';
 import { goBack, navigate, store, trackSave } from './hooks.ts';
 import { t } from './i18n.ts';
 import { captionStyle } from './subtitleLook.ts';
+import { APART_EVENT, SeparateSound, wantedApart } from './separateSound.ts';
 import { BACK_KEY, isHeld, MEDIA_KEYS, onTelevision } from './tv.ts';
 
 const capabilities = () => {
@@ -80,6 +81,7 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
   const fetched = useRef(0);
   const [volume, setVolume] = useState(() => Number(store.get('volume') ?? 1));
   const [muted, setMuted] = useState(false);
+  const [apart, setApart] = useState(wantedApart);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [ended, setEnded] = useState(false);
 
@@ -416,9 +418,29 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
     if (!video.current) return;
     // The TV's remote sets how loud it is; a level saved earlier must not quieten it.
     video.current.volume = tv ? 1 : volume;
-    video.current.muted = !tv && muted;
+    video.current.muted = tv ? apart !== null : muted;
     if (!tv) store.set('volume', String(volume));
-  }, [tv, volume, muted, playback]);
+  }, [tv, volume, muted, playback, apart]);
+
+  // Beside an HDMI input a television can only show the film without sound, so it plays apart.
+  useEffect(() => {
+    const change = () => setApart(wantedApart());
+    window.addEventListener(APART_EVENT, change);
+    return () => window.removeEventListener(APART_EVENT, change);
+  }, []);
+  const soundTrack = playback?.audioIndex;
+  useEffect(() => {
+    if (!tv || apart !== 'film' || soundTrack === undefined) return;
+    const sound = new SeparateSound(
+      (at) => `/api/sound/${id}?audio=${soundTrack}&at=${at.toFixed(3)}`,
+      () => {
+        const element = video.current;
+        const moving = element && !element.paused && !element.seeking && !element.ended && element.readyState >= 3;
+        return moving && pendingTime.current === null ? { at: position(), speed: element.playbackRate } : null;
+      },
+    );
+    return () => sound.close();
+  }, [tv, apart, soundTrack, id]);
 
   // A new stream starts at normal speed, so apply the chosen one again.
   useEffect(() => {

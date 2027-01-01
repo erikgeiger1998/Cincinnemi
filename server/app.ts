@@ -29,6 +29,7 @@ import { isInside, SERIES_POSTER_PATH, seriesPosterSource, Sonarr, sonarrConfigu
 import { createRouter } from './router.ts';
 import { Scanner } from './scanner.ts';
 import { applyStoredSettings } from './settings.ts';
+import { SoundStreams } from './sound.ts';
 import { deleteEpisodes, deleteFiles, planDeletion, READ_ONLY, storageReport } from './storage.ts';
 import { findMisfiled, moveMisfiled } from './misfiled.ts';
 import { needsConversion, readTextSubtitle, toWebVtt } from './subtitles.ts';
@@ -116,6 +117,8 @@ export async function createApp(
     audio: audioTracks(item),
     hdr: item.hdr === 1,
   });
+
+  const soundStreams = new SoundStreams(config.ffmpeg);
 
   /** The audio track a viewer should hear unless they choose another. */
   const preferredAudio = (user: User, sounds: Sound[]) => {
@@ -1150,6 +1153,19 @@ export async function createApp(
     await sendFile(req, res, file.path, { 'Cache-Control': 'private, no-cache' });
   });
 
+  // The sound by itself, as plain samples, for a television that shows the film beside an HDMI input.
+  signedIn('GET', /^\/api\/sound\/(\d+)$/, async ({ res, url, params }, user) => {
+    const item = findVideo(user, params[0]);
+    const { file, audioIndex } = chooseSound(user, item, Number(url.searchParams.get('audio') ?? NaN));
+    const at = Number(url.searchParams.get('at') ?? 0);
+    if (!Number.isFinite(at) || at < 0) throw new HttpError(400, 'Invalid position.');
+    if (!audioTracks(file).length || !(await stat(file.path).catch(() => null))) {
+      throw new HttpError(404, 'This film has no sound.');
+    }
+    watchedAt = Date.now();
+    soundStreams.send(user.id, res, file.path, audioIndex, Math.min(at, Math.max(0, (file.duration ?? at) - 1)));
+  });
+
   signedIn('GET', /^\/api\/hls\/([\w-]+)\/([\w.]+)$/, async ({ req, res, params }, user) => {
     const [sessionId, file] = params as [string, string];
     const dir = HLS_FILE.test(file) ? transcoder.touch(sessionId, user.id) : null;
@@ -1499,6 +1515,7 @@ export async function createApp(
       clearInterval(sonarrTimer);
       clearInterval(languageTimer);
       clearInterval(matchTimer);
+      soundStreams.close();
       await transcoder.close();
       await downloads.close();
       await previews.close();

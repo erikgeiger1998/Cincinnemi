@@ -213,6 +213,19 @@ describe('graphics card, HDR and downloads', () => {
     assert.equal(((await (await call('/api/status')).json()) as any).downloads, false);
   });
 
+  test('the sound of a film is available by itself, from any place', async () => {
+    const samples = async (query: string) => {
+      const answer = await call(`/api/sound/${id}?${query}`);
+      assert.equal(answer.status, 200);
+      return (await answer.arrayBuffer()).byteLength / 4 / 48_000;
+    };
+    assert.ok(Math.abs((await samples('audio=0&at=0')) - 12) < 0.15);
+    assert.ok(Math.abs((await samples('audio=0&at=9.5')) - 2.5) < 0.15);
+    assert.equal((await call(`/api/sound/${id}?at=-1`)).status, 400);
+    assert.equal((await call('/api/sound/999?at=0')).status, 404);
+    assert.equal((await call(`/api/sound/${id}?at=0`, undefined, 'GET', '')).status, 401);
+  });
+
   test('only the trailer site may be embedded', async () => {
     const policy = (await call('/api/health')).headers.get('content-security-policy')!;
     assert.match(policy, /frame-src https:\/\/www\.youtube-nocookie\.com/);
