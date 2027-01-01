@@ -217,6 +217,8 @@ describe('graphics card, HDR and downloads', () => {
     const policy = (await call('/api/health')).headers.get('content-security-policy')!;
     assert.match(policy, /frame-src https:\/\/www\.youtube-nocookie\.com/);
     assert.match(policy, /default-src 'self'/);
+    assert.match(policy, /frame-src https:\/\/www\.youtube-nocookie\.com 'self'$/);
+    assert.match(policy, /frame-ancestors 'self';/, 'no other site may frame it');
     assert.match(policy, /media-src 'self' blob: ext:;/, 'the television app may show an HDMI input');
   });
 });

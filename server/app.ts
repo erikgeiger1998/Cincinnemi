@@ -1423,14 +1423,15 @@ export async function createApp(
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    res.setHeader('X-Frame-Options', 'DENY');
+    // The LG television app shows Cincinnemi in a frame of its own, beside an HDMI input.
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader(
       'Content-Security-Policy',
       "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: ext:; worker-src 'self' blob:; " +
-        "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; " +
+        "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; " +
         // "ext:" is an HDMI input on LG televisions; other browsers have no such address.
         // Trailers are the only thing loaded from elsewhere, and only when someone opens one.
-        'frame-src https://www.youtube-nocookie.com',
+        "frame-src https://www.youtube-nocookie.com 'self'",
     );
     if (isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
 
