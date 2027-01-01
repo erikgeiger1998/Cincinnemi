@@ -1426,8 +1426,9 @@ export async function createApp(
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; " +
+      "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: ext:; worker-src 'self' blob:; " +
         "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; " +
+        // "ext:" is an HDMI input on LG televisions; other browsers have no such address.
         // Trailers are the only thing loaded from elsewhere, and only when someone opens one.
         'frame-src https://www.youtube-nocookie.com',
     );
