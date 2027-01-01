@@ -45,10 +45,15 @@ export class SoundStreams {
       forget();
       res.destroy();
     });
-    child.on('close', forget);
+    child.on('close', (code) => {
+      forget();
+      // Only a whole track ends well, so that the player can tell a failure from the end of the film.
+      if (code === 0) res.end();
+      else res.destroy();
+    });
     res.on('close', () => child.kill('SIGKILL'));
     res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' });
-    child.stdout!.pipe(res);
+    child.stdout!.pipe(res, { end: false });
   }
 
   close(): void {

@@ -226,6 +226,25 @@ describe('graphics card, HDR and downloads', () => {
     assert.equal((await call(`/api/sound/${id}?at=0`, undefined, 'GET', '')).status, 401);
   });
 
+  test('the picture of a film is available by itself, for a page that draws it', async () => {
+    const { FlvReader } = await import('../web/src/drawnFilm.ts');
+    const pictures = async (at: number) => {
+      const answer = await call(`/api/picture/${id}?audio=0&at=${at}&player=a`);
+      assert.equal(answer.status, 200);
+      return new FlvReader().push(new Uint8Array(await answer.arrayBuffer()));
+    };
+    const all = await pictures(0);
+    assert.equal(all[0]!.config, true);
+    assert.equal(all.length - 1, 12 * 24);
+    assert.ok(all[1]!.key && all[1]!.at < 0.1);
+    assert.ok(Math.abs((await pictures(9)).at(-1)!.at - 3) < 0.15);
+    assert.equal((await call(`/api/picture/${id}?at=-1`)).status, 400);
+    assert.equal((await call('/api/picture/999?at=0')).status, 404);
+    assert.equal((await call(`/api/picture/${id}?at=0`, undefined, 'GET', '')).status, 401);
+    const plan = (await (await call(`/api/play/${id}`, { drawn: true, caps: {} })).json()) as any;
+    assert.deepEqual([plan.mode, plan.sessionId, plan.start], ['direct', null, 0]);
+  });
+
   test('only the trailer site may be embedded', async () => {
     const policy = (await call('/api/health')).headers.get('content-security-policy')!;
     assert.match(policy, /frame-src https:\/\/www\.youtube-nocookie\.com/);

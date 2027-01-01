@@ -222,6 +222,8 @@ export class Transcoder {
   #window: Window;
   #hardware: () => Hardware;
   #timers: NodeJS.Timeout[];
+  /** Conversions for viewers that are not kept here, but need the same processor. */
+  others: () => number = () => 0;
   /** Conversions being prepared: true when they convert video. */
   #starting = new Set<{ convertsVideo: boolean }>();
   /** The way of converting that last worked for each film. */
@@ -343,13 +345,19 @@ export class Transcoder {
   /** Sound-only conversion is cheap, so only video conversion has the strict limit. */
   /** True while a video is being converted for someone who is watching. */
   get converting(): boolean {
-    return this.#starting.size > 0 || [...this.#sessions.values()].some((session) => session.convertsVideo);
+    return this.#starting.size > 0 || this.others() > 0 || [...this.#sessions.values()].some((session) => session.convertsVideo);
+  }
+
+  /** No further video can be converted now. */
+  get crowded(): boolean {
+    return this.#full(true);
   }
 
   #full(convertsVideo: boolean): boolean {
     const active = [...this.#sessions.values(), ...this.#starting];
-    if (active.length >= this.#config.maxStreams) return true;
-    return convertsVideo && active.filter((s) => s.convertsVideo).length >= this.#config.maxTranscodes;
+    const others = this.others();
+    if (active.length + others >= this.#config.maxStreams) return true;
+    return convertsVideo && active.filter((s) => s.convertsVideo).length + others >= this.#config.maxTranscodes;
   }
 
   /** Records where the viewer is, in film time, and keeps the stream alive. */
