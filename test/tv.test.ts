@@ -51,24 +51,3 @@ test('app versions match the server', () => {
   assert.equal(JSON.parse(readFileSync(join(root, 'apps/webos/appinfo.json'), 'utf8')).version, VERSION);
   assert.match(readFileSync(join(root, 'apps/mobile/pubspec.yaml'), 'utf8'), new RegExp(`^version: ${VERSION}\\+`, 'm'));
 });
-
-test('a film stream is taken apart, in whatever pieces it arrives', async () => {
-  const { FlvReader } = await import('../web/src/drawnFilm.ts');
-  const tag = (type: number, ms: number, data: number[]) => [
-    type, 0, data.length >> 8, data.length & 255, (ms >> 16) & 255, (ms >> 8) & 255, ms & 255, ms >> 24, 0, 0, 0, ...data, 0, 0, 0, 0,
-  ];
-  const file = Uint8Array.from([
-    70, 76, 86, 1, 1, 0, 0, 0, 9, 0, 0, 0, 0,
-    ...tag(18, 0, [1, 2, 3]),
-    ...tag(9, 0, [0x17, 0, 0, 0, 0, 1, 100, 0, 31]),
-    ...tag(9, 0, [0x17, 1, 0, 0, 0, ...Array(300).fill(7)]),
-    ...tag(9, 70_000, [0x27, 1, 0, 0, 42, 8, 9]),
-  ]);
-  for (const size of [1, 7, 64, file.length]) {
-    const reader = new FlvReader();
-    const packets = [];
-    for (let from = 0; from < file.length; from += size) packets.push(...reader.push(file.subarray(from, from + size)));
-    assert.deepEqual(packets.map(({ at, key, config, data }) => [at, key, config, data.length]),
-      [[0, true, true, 4], [0, true, false, 300], [70.042, false, false, 2]], `pieces of ${size}`);
-  }
-});

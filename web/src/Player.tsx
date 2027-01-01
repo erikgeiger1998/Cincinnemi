@@ -1,12 +1,11 @@
 import Hls from 'hls.js';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type Playback, type SubtitleChoice, type TimelinePictures } from './api.ts';
 import { Icon, Spinner } from './components.tsx';
 import { clock, episodeCode, scrubStep } from './format.ts';
 import { goBack, navigate, store, trackSave } from './hooks.ts';
 import { t } from './i18n.ts';
 import { captionStyle } from './subtitleLook.ts';
-import { BESIDE_EVENT, canDraw, DrawnFilm, wantedBeside } from './drawnFilm.ts';
 import { BACK_KEY, isHeld, MEDIA_KEYS, onTelevision } from './tv.ts';
 
 const capabilities = () => {
@@ -27,10 +26,7 @@ interface Request {
 
 export default function Player({ id, userId, startAt }: { id: string; userId: number; startAt: number | null }) {
   const box = useRef<HTMLDivElement>(null);
-  /** What plays the film: the video element, or beside an HDMI input the page itself. */
-  const video = useRef<HTMLVideoElement | null>(null);
-  const element = useRef<HTMLVideoElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<Playback | null>(null);
   const hls = useRef<Hls | null>(null);
   const produced = useRef(0);
@@ -84,31 +80,8 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
   const fetched = useRef(0);
   const [volume, setVolume] = useState(() => Number(store.get('volume') ?? 1));
   const [muted, setMuted] = useState(false);
-  const [beside, setBeside] = useState(wantedBeside);
-  const drawn = tv && beside !== null && canDraw();
-  const drawing = useRef(drawn);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [ended, setEnded] = useState(false);
-
-  // Before the other effects, which all use what is set here.
-  const events = useRef<Record<string, () => void>>({});
-  useLayoutEffect(() => {
-    drawing.current = drawn;
-    if (!drawn) {
-      video.current = element.current;
-      return () => void (video.current = null);
-    }
-    const film = new DrawnFilm(canvas.current!);
-    for (const type of ['play', 'pause', 'waiting', 'playing', 'canplay', 'timeupdate', 'seeked', 'ended', 'error']) {
-      film.addEventListener(type, () => events.current[type]?.());
-    }
-    // It offers everything of a video element that is used here.
-    video.current = film as unknown as HTMLVideoElement;
-    return () => {
-      film.close();
-      video.current = null;
-    };
-  }, [drawn]);
 
   /** Where the viewer is in the film, which differs from the stream's own clock. */
   const position = () => {
@@ -155,7 +128,6 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
               compatible: compatible.current || undefined,
               quality: quality.current === 'auto' ? undefined : quality.current,
               replaces: stream.current?.sessionId ?? undefined,
-              drawn: drawing.current || undefined,
               caps: capabilities(),
             },
           });
@@ -245,15 +217,6 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
       begin();
     };
 
-    if (element instanceof DrawnFilm) {
-      const player = Math.random().toString(36).slice(2);
-      pendingTime.current = null;
-      element.start(
-        (what, at) => `/api/${what}/${id}?audio=${playback.audioIndex}&at=${at.toFixed(3)}&player=${player}`,
-        playback.position,
-      );
-      return () => element.clear();
-    }
     if (playback.mode === 'direct') {
       element.addEventListener('loadedmetadata', direct, { once: true });
       element.src = playback.url;
@@ -286,7 +249,7 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
       element.removeAttribute('src');
       element.load();
     };
-  }, [playback, recover, id]);
+  }, [playback, recover]);
 
   const seek = useCallback(
     (to: number) => {
@@ -453,22 +416,9 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
     if (!video.current) return;
     // The TV's remote sets how loud it is; a level saved earlier must not quieten it.
     video.current.volume = tv ? 1 : volume;
-    video.current.muted = tv ? beside === 'hdmi' : muted;
+    video.current.muted = !tv && muted;
     if (!tv) store.set('volume', String(volume));
-  }, [tv, volume, muted, playback, beside]);
-
-  // Beside an HDMI input a television cannot show a video, so the page draws the film itself.
-  useEffect(() => {
-    const change = () => setBeside(wantedBeside());
-    window.addEventListener(BESIDE_EVENT, change);
-    return () => window.removeEventListener(BESIDE_EVENT, change);
-  }, []);
-  const before = useRef(drawn);
-  useEffect(() => {
-    if (before.current === drawn) return;
-    before.current = drawn;
-    load({ position: latest.current });
-  }, [drawn, load]);
+  }, [tv, volume, muted, playback]);
 
   // A new stream starts at normal speed, so apply the chosen one again.
   useEffect(() => {
@@ -595,36 +545,25 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
   // The page draws the words itself, so that they are large and sit where they read well.
   useEffect(() => {
     const box = captions.current;
-    const tracks = element.current?.textTracks;
+    const tracks = video.current?.textTracks;
     if (!box || !tracks) return;
-    const draw = (cues: TextTrackCue[]) => {
+    const draw = (track: TextTrack) => {
       const line = document.createElement('span');
       line.className = 'caption-text';
-      for (const cue of cues) line.append((cue as VTTCue).getCueAsHTML());
+      for (const cue of Array.from(track.activeCues ?? [])) line.append((cue as VTTCue).getCueAsHTML());
       box.replaceChildren(...(line.childNodes.length ? [line] : []));
     };
     const shown = Array.from(tracks);
     for (const track of shown) {
       track.mode = subtitleUrl ? 'hidden' : 'disabled';
-      if (!drawn) track.oncuechange = () => draw(Array.from(track.activeCues ?? []));
+      track.oncuechange = () => draw(track);
     }
     box.replaceChildren();
-    // The video element stands still while the page draws the film, so its cues are followed here.
-    let last = '';
-    const follow = () => {
-      const now = video.current?.currentTime ?? 0;
-      const cues = shown.flatMap((track) => Array.from(track.cues ?? [])).filter((cue) => cue.startTime <= now && now < cue.endTime);
-      const key = cues.map((cue) => `${cue.startTime} ${(cue as VTTCue).text}`).join();
-      if (key !== last) draw(cues);
-      last = key;
-    };
-    const timer = drawn && subtitleUrl ? window.setInterval(follow, 150) : 0;
     return () => {
-      clearInterval(timer);
       for (const track of shown) track.oncuechange = null;
       box.replaceChildren();
     };
-  }, [subtitleUrl, playback, drawn]);
+  }, [subtitleUrl, playback]);
 
   // The following episode, or the following film of a collection.
   const next = playback?.next ?? playback?.nextFilm ?? null;
@@ -650,43 +589,6 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
     setScrub(null);
   };
 
-  events.current = {
-    play: () => {
-      setPaused(false);
-      wake();
-    },
-    pause: () => {
-      setPaused(true);
-      report();
-    },
-    waiting: () => setWaiting(true),
-    playing: () => {
-      started.current = true;
-      retries.current = 0;
-      setWaiting(false);
-    },
-    canplay: () => setWaiting(false),
-    timeupdate: () => {
-      if (pendingTime.current === null && video.current?.currentTime) {
-        furthest.current = Math.max(furthest.current, video.current.currentTime);
-        setTime(position());
-      }
-    },
-    seeked: () => pendingTime.current === null && report(),
-    ended: () => {
-      // Counts as finished even when the file is shorter than it claims.
-      latest.current = duration;
-      report(false, duration);
-      setEnded(true);
-      if (next && playback?.autoplayNext) setCountdown(next.kind === 'episode' ? 8 : 15);
-    },
-    error: () => {
-      if (stream.current?.mode === 'direct' && video.current?.error) {
-        recover(video.current.error.code === MediaError.MEDIA_ERR_NETWORK ? 'network' : 'media');
-      } else if (!hls.current && video.current?.error) recover('media');
-    },
-  };
-
   return (
     <div
       className={visible ? 'player' : 'player idle'}
@@ -700,10 +602,8 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
         wake();
       }}
     >
-      {drawn && <canvas ref={canvas} />}
       <video
-        ref={element}
-        hidden={drawn}
+        ref={video}
         playsInline
         onClick={(event) => {
           // A first tap on a touch screen only reveals the controls.
@@ -712,15 +612,40 @@ export default function Player({ id, userId, startAt }: { id: string; userId: nu
           toggle();
         }}
         onDoubleClick={fullscreen}
-        onPlay={() => events.current.play!()}
-        onPause={() => events.current.pause!()}
-        onWaiting={() => events.current.waiting!()}
-        onPlaying={() => events.current.playing!()}
-        onCanPlay={() => events.current.canplay!()}
-        onTimeUpdate={() => events.current.timeupdate!()}
-        onSeeked={() => events.current.seeked!()}
-        onEnded={() => events.current.ended!()}
-        onError={() => events.current.error!()}
+        onPlay={() => {
+          setPaused(false);
+          wake();
+        }}
+        onPause={() => {
+          setPaused(true);
+          report();
+        }}
+        onWaiting={() => setWaiting(true)}
+        onPlaying={() => {
+          started.current = true;
+          retries.current = 0;
+          setWaiting(false);
+        }}
+        onCanPlay={() => setWaiting(false)}
+        onTimeUpdate={() => {
+          if (pendingTime.current === null && video.current?.currentTime) {
+            furthest.current = Math.max(furthest.current, video.current.currentTime);
+            setTime(position());
+          }
+        }}
+        onSeeked={() => pendingTime.current === null && report()}
+        onEnded={() => {
+          // Counts as finished even when the file is shorter than it claims.
+          latest.current = duration;
+          report(false, duration);
+          setEnded(true);
+          if (next && playback?.autoplayNext) setCountdown(next.kind === 'episode' ? 8 : 15);
+        }}
+        onError={() => {
+          if (stream.current?.mode === 'direct' && video.current?.error) {
+            recover(video.current.error.code === MediaError.MEDIA_ERR_NETWORK ? 'network' : 'media');
+          } else if (!hls.current && video.current?.error) recover('media');
+        }}
       >
         {subtitleUrl && <track key={subtitleUrl} kind="subtitles" src={subtitleUrl} />}
       </video>

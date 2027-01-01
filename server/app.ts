@@ -29,8 +29,6 @@ import { isInside, SERIES_POSTER_PATH, seriesPosterSource, Sonarr, sonarrConfigu
 import { createRouter } from './router.ts';
 import { Scanner } from './scanner.ts';
 import { applyStoredSettings } from './settings.ts';
-import { PictureStreams } from './picture.ts';
-import { SoundStreams } from './sound.ts';
 import { deleteEpisodes, deleteFiles, planDeletion, READ_ONLY, storageReport } from './storage.ts';
 import { findMisfiled, moveMisfiled } from './misfiled.ts';
 import { needsConversion, readTextSubtitle, toWebVtt } from './subtitles.ts';
@@ -118,10 +116,6 @@ export async function createApp(
     audio: audioTracks(item),
     hdr: item.hdr === 1,
   });
-
-  const soundStreams = new SoundStreams(config.ffmpeg);
-  const pictureStreams = new PictureStreams(config, () => hardware);
-  transcoder.others = () => pictureStreams.count;
 
   /** The audio track a viewer should hear unless they choose another. */
   const preferredAudio = (user: User, sounds: Sound[]) => {
@@ -1050,9 +1044,6 @@ export async function createApp(
       isQuality(body.quality) && QUALITIES[body.quality].height <= (media.height ?? 4320) ? body.quality : null;
     if (quality) plan = { mode: 'hls', copyVideo: false };
 
-    // A television beside an HDMI input draws the film itself, from /api/picture and /api/sound.
-    if (body.drawn === true) plan = { mode: 'direct' };
-
     const replaces = typeof body.replaces === 'string' ? body.replaces : undefined;
     const stream =
       plan.mode === 'direct'
@@ -1157,37 +1148,6 @@ export async function createApp(
     const file = fileOf(findVideo(user, params[0]), Number(url.searchParams.get('v')) || 0);
     if (!file) throw new HttpError(404, 'The video file is missing. Check that your media storage is mounted.');
     await sendFile(req, res, file.path, { 'Cache-Control': 'private, no-cache' });
-  });
-
-  // The picture by itself, for a television that draws the film beside an HDMI input.
-  signedIn('GET', /^\/api\/picture\/(\d+)$/, async ({ res, url, params }, user) => {
-    const item = findVideo(user, params[0]);
-    const { file } = chooseSound(user, item, Number(url.searchParams.get('audio') ?? NaN));
-    const at = Number(url.searchParams.get('at') ?? 0);
-    if (!Number.isFinite(at) || at < 0) throw new HttpError(400, 'Invalid position.');
-    if (!(await stat(file.path).catch(() => null))) {
-      throw new HttpError(404, 'The video file is missing. Check that your media storage is mounted.');
-    }
-    const player = `${user.id}:${(url.searchParams.get('player') ?? '').slice(0, 40)}`;
-    pictureStreams.stop(player);
-    if (transcoder.crowded) {
-      throw new HttpError(503, 'The server is already converting as many videos as it can. Try again later, or play another title.');
-    }
-    watchedAt = Date.now();
-    pictureStreams.send(player, res, file.path, file.hdr === 1, Math.min(at, Math.max(0, (file.duration ?? at) - 1)));
-  });
-
-  // The sound by itself, as plain samples, for a television that shows the film beside an HDMI input.
-  signedIn('GET', /^\/api\/sound\/(\d+)$/, async ({ res, url, params }, user) => {
-    const item = findVideo(user, params[0]);
-    const { file, audioIndex } = chooseSound(user, item, Number(url.searchParams.get('audio') ?? NaN));
-    const at = Number(url.searchParams.get('at') ?? 0);
-    if (!Number.isFinite(at) || at < 0) throw new HttpError(400, 'Invalid position.');
-    if (!audioTracks(file).length || !(await stat(file.path).catch(() => null))) {
-      throw new HttpError(404, 'This film has no sound.');
-    }
-    watchedAt = Date.now();
-    soundStreams.send(user.id, res, file.path, audioIndex, Math.min(at, Math.max(0, (file.duration ?? at) - 1)));
   });
 
   signedIn('GET', /^\/api\/hls\/([\w-]+)\/([\w.]+)$/, async ({ req, res, params }, user) => {
@@ -1463,15 +1423,13 @@ export async function createApp(
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
-    // The LG television app shows Cincinnemi in a frame of its own, beside an HDMI input.
-    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: ext:; worker-src 'self' blob:; " +
-        "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'; " +
-        // "ext:" is an HDMI input on LG televisions; other browsers have no such address.
+      "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; " +
+        "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; " +
         // Trailers are the only thing loaded from elsewhere, and only when someone opens one.
-        "frame-src https://www.youtube-nocookie.com 'self'",
+        'frame-src https://www.youtube-nocookie.com',
     );
     if (isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
 
@@ -1539,8 +1497,6 @@ export async function createApp(
       clearInterval(sonarrTimer);
       clearInterval(languageTimer);
       clearInterval(matchTimer);
-      soundStreams.close();
-      pictureStreams.close();
       await transcoder.close();
       await downloads.close();
       await previews.close();

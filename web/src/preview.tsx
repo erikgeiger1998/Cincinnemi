@@ -4,7 +4,6 @@ import { api } from './api.ts';
 import { Icon } from './icons.tsx';
 import { store } from './hooks.ts';
 import { t } from './i18n.ts';
-import { wantedBeside } from './drawnFilm.ts';
 import { onTelevision } from './tv.ts';
 
 let wanted = true;
@@ -29,8 +28,7 @@ export function usePreview(id: number | null, delay: number): string | null {
   const [found, setFound] = useState<{ id: number; url: string } | null>(null);
   useEffect(() => {
     setFound(null);
-    // Any video would take the place of the HDMI picture on a television.
-    if (id === null || !mayAutoplay() || wantedBeside()) return;
+    if (id === null || !mayAutoplay()) return;
     let current = true;
     let tries = 0;
     let timer = 0;
